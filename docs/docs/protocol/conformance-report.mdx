@@ -6,16 +6,16 @@ title: Compatibility and conformance report
 
 # Compatibility and conformance report
 
-SDK version **1.1.0a1**, PAP profile **0.4** (as published 2026-11-10), Operations extension **v3**; the pairings run at protocol version **1.0**, the default (1.0 as published 2026-11-14); the suite also runs at 0.4 in every pairing, and in each SDK at upstream's unpublished draft 1.1, used only when named. Each pairing runs every positive, negative and recovery fixture case over real TCP and TLS, the personal agent in one language and the reference company (Manzanita) in the other. A case is skipped, never passed, when a side lacks what it needs; the reason is listed below.
+SDK version **1.1.0a2**, PAP profile **0.4** (as published 2026-11-10), Operations extension **v3**; the pairings run at protocol version **1.0**, the default (1.0 as published 2026-11-14); the suite also runs at 0.4 in every pairing, and in each SDK at upstream's unpublished draft 1.1, used only when named. Each pairing runs every positive, negative and recovery fixture case over real TCP and TLS, the personal agent in one language and the reference company (Manzanita) in the other. A case is skipped, never passed, when a side lacks what it needs; the reason is listed below.
 
 ## Pairings
 
 | Personal agent | Company | Passed | Failed | Skipped |
 | --- | --- | ---: | ---: | ---: |
-| Python | Python | 182 | 0 | 0 |
-| Python | TypeScript | 182 | 0 | 0 |
-| TypeScript | Python | 182 | 0 | 0 |
-| TypeScript | TypeScript | 182 | 0 | 0 |
+| Python | Python | 184 | 0 | 0 |
+| Python | TypeScript | 184 | 0 | 0 |
+| TypeScript | Python | 184 | 0 | 0 |
+| TypeScript | TypeScript | 184 | 0 | 0 |
 
 ## Protocol
 
@@ -32,6 +32,8 @@ SDK version **1.1.0a1**, PAP profile **0.4** (as published 2026-11-10), Operatio
 | `protocol.listed-tasks-not-at-10` | positive | PAP11-9.3-03, PAP-3.4-08 | pass | pass | pass | pass |
 | `protocol.ucp-profile` | positive | UCP-4-03, UCP-4-04 | pass | pass | pass | pass |
 | `protocol.agent-protocols-described` | positive | PAP10-8.1-01, PAP10-3.4-01 | pass | pass | pass | pass |
+| `protocol.organization-logo` | positive | PAP11-3.1-01, GUIDE11-co-logo-01 | pass | pass | pass | pass |
+| `protocol.terms-of-service` | positive | PAP11-3.1-02, GUIDE11-co-terms-01 | pass | pass | pass | pass |
 
 ## Security
 
@@ -225,7 +227,7 @@ SDK version **1.1.0a1**, PAP profile **0.4** (as published 2026-11-10), Operatio
 
 ## Decided by each SDK alone
 
-92 fixture cases need no company: parsing, extension negotiation, URL safety and bounded discovery. Python runs them in `test_fixtures.py` and TypeScript in `conformance-fixtures.test.mjs`; a case marked for one SDK only is listed with it.
+97 fixture cases need no company: parsing, extension negotiation, URL safety and bounded discovery. Python runs them in `test_fixtures.py` and TypeScript in `conformance-fixtures.test.mjs`; a case marked for one SDK only is listed with it.
 
 | Case | Kind | Check | SDKs |
 | --- | --- | --- | --- |
@@ -290,6 +292,11 @@ SDK version **1.1.0a1**, PAP profile **0.4** (as published 2026-11-10), Operatio
 | `protocol.extensions-header` | positive | extensions_header | python, typescript |
 | `protocol.agent-protocol-description-required` | negative | discovery_document | python, typescript |
 | `protocol.agent-protocol-description-not-in-04` | positive | discovery_document | python, typescript |
+| `protocol.terms-of-service-read` | positive | discovery_document | python, typescript |
+| `protocol.terms-of-service-https` | negative | discovery_document | python, typescript |
+| `protocol.client-versions` | positive | client_metadata | python, typescript |
+| `protocol.client-versions-one-per-major` | negative | client_metadata | python, typescript |
+| `protocol.client-versions-strings` | negative | client_metadata | python, typescript |
 | `protocol.organization-domain-port` | positive | discovery | python, typescript |
 | `protocol.organization-domain-port-not-allowed` | negative | discovery | python, typescript |
 | `protocol.organization-domain-port-other-domain` | negative | discovery | python, typescript |

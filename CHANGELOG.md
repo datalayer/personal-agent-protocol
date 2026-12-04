@@ -6,6 +6,60 @@
 
 # Changelog
 
+## 1.1.0a2 (2026-12-04)
+
+A pre-release (PyPI `1.1.0a2`, npm `1.1.0-alpha.2` under the dist-tag `alpha`): `pip install`
+and `npm install` without a version keep giving 1.0.4. It takes over what upstream's
+unpublished draft 1.1 added after `589743a`, through upstream commit `d607f4e` (4 December
+2026), in both SDKs. Upstream's 1.0 is unchanged, and so is the default: 1.0 on the wire, each
+addition off until a caller turns it on.
+
+- **The versions every install implements, in the agent's client metadata (draft 4.1;
+  upstream `fa7ed4c`, #106).** `poppy` lists one protocol entry per major version, its newest
+  minor (`"1.1"` covers 1.0), and each extension's major versions as Strings.
+  `client_versions(protocol_versions, extensions)` (`clientVersions`) builds it from what the
+  agent implements, and refuses a version this SDK doesn't; the demo kit's `AgentIdentity`
+  lists it with `listed_versions`. `ClientMetadata.poppy` (`ClientVersions`) parses and checks
+  it (one entry per major version, major versions as Strings); `implements`, `keeps_any` and
+  `implements_extension` (`clientImplements`, `keepsAnyVersion`, `clientImplementsExtension`)
+  answer a company deciding whether retiring a version breaks an agent, read from a copy
+  fetched without the cache: `AgentIdentityClient.fetch_metadata(client_id, fresh=True)`
+  (`fetchMetadata(clientId, { fresh: true })`). A 1.0 company ignores the member.
+- **Terms of service on `apis` and `agent.protocols` entries (draft 3.1, 7, 8.1; upstream
+  `39a3d17`, #110).** `CompanyConfig.tos_uris` (`tosUris`), keyed `agent`, `openapi` or
+  `mcp`, each an HTTPS URL, published as `tos_uri` on that entry in every document from 1.0
+  (a field a 1.0 agent ignores) and none at 0.4. An agent reads `tos_uri` on both kinds of
+  entry (an HTTPS URL, or the document is refused) and `ApiDescriptor.terms_of_service`
+  (`termsOfService`): the entry's, used over the API's own when they differ, else its OpenAPI
+  `info.termsOfService`, else its `resource_tos_uri`. Linking it informs the User; it is never
+  their acceptance.
+- **A company logo, recommended (draft 3.1, UCP 11; upstream `c122358`, #129).** A company
+  SHOULD list `organization.logo_uri`; `CompanyConfig.logo_uri` (`logoUri`) is now checked as an
+  HTTPS URL when the company is configured. Without a logo, or when it doesn't load, an agent
+  shows the name and domain, or a placeholder drawn from the name: `Organization.monogram`
+  (`organizationMonogram`), the first letters of the name's first two words.
+- **The guides' notes (upstream `bab265b`, #213).** In the requirement ledger: the reference
+  company answers 404, with no Session check, where it publishes no protected resource
+  metadata (tested); it requires no `token_endpoint_auth_signing_alg` and accepts ES256 and
+  PS384 assertions without it; Direct Sign-In begins and completes in two calls, so a host
+  that can't hold a tool call open returns the authorization URL at once; descriptions of
+  `agent.protocols` entries and policy answers are the company's words.
+- **The conformance suite, as upstream's company kit fixed its validator (upstream `d607f4e`,
+  #216).** A client assertion probe answered `invalid_grant` at a company whose `poppy.json`
+  sets `auth.disabled` is skipped as inconclusive, with the reason (§3.2), not failed (#118).
+  The probes send an ES256 DPoP proof when the issuer lists ES256, retry once after
+  `use_dpop_nonce` with the nonce and a fresh assertion, and report a refused proof as a skip
+  with its reason (#86). A Session for another User is already signed with that User's own
+  delegated key (#82), and the suite reads no OpenAPI description by size (#100): nothing to
+  change for those two. New cases: `protocol.organization-logo`,
+  `protocol.terms-of-service`, `protocol.terms-of-service-read`,
+  `protocol.terms-of-service-https`, `protocol.client-versions`,
+  `protocol.client-versions-one-per-major`, `protocol.client-versions-strings`.
+- **Manzanita** lists a logo and the terms of its agent and its API, the API's the same URL as
+  its OpenAPI description's `info.termsOfService`.
+- Upstream `d8e6ad0` (the videos page) changes no protocol text.
+- `DRAFT_PROTOCOL_REVISION` is `2026-12-04`.
+
 ## 1.1.0a1 (2026-11-25)
 
 A pre-release (PyPI `1.1.0a1`, npm `1.1.0-alpha.1` under the dist-tag `alpha`): `pip install`

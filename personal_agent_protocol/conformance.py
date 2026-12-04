@@ -77,7 +77,7 @@ from .crypto import (
 from .demo.kit import AgentIdentity, ControlledBrowser, MemoryVault, MutableClock, PersonalAgentHost
 from .device import DeviceSignInClient
 from .discovery import DiscoveryClient, _metadata_url
-from .errors import AuthorizationError, PersonalAgentProtocolError, TransportError
+from .errors import AuthorizationError, DiscoveryError, PersonalAgentProtocolError, TransportError
 from .extensions import negotiate_extensions
 from .feedback import FeedbackClient, FeedbackReport
 from .mcp import McpClient, McpError, fetch_mcp_server_metadata, mcp_api
@@ -85,6 +85,7 @@ from .models import (
     BROWSER_SIGN_IN_SCOPE,
     LISTED_TASK_ID,
     LISTED_TASKS_SINCE,
+    LOGO_RECOMMENDED_SINCE,
     MAX_LISTED_TASKS,
     OFFLINE_ACCESS_SCOPE,
     Approval,
@@ -829,6 +830,33 @@ class ConformanceContext:
             "POST", metadata.token_endpoint, headers=headers, content=urlencode(form).encode()
         )
 
+    async def assertion_probe(self, form: Callable[[], dict[str, str]]) -> httpx.Response:
+        """A token request that tests a client assertion, sent as a Personal Agent sends
+        one: with an ES256 DPoP proof when the issuer's metadata lists
+        `dpop_signing_alg_values_supported` with ES256 (§4.5), and, when the token endpoint
+        answers `use_dpop_nonce`, once more with the nonce it names (RFC 9449 §8). `form`
+        is called per attempt, so the retry carries a fresh client assertion: a company
+        that authenticates the client before checking the proof has seen the first one's
+        `jti`, and would refuse the retry as a replay. The last answer decides the case."""
+
+        metadata = await self.metadata()
+        algorithms = metadata.dpop_signing_alg_values_supported or []
+        key = new_dpop_key() if DPOP_ALGORITHM in algorithms else None
+        nonce: str | None = None
+        while True:
+            proof = (
+                None
+                if key is None
+                else _forged_proof(self, key, "POST", metadata.token_endpoint, nonce=nonce)
+            )
+            response = await self.token_request(form(), dpop=proof)
+            challenged = response.headers.get(DPOP_NONCE_HEADER)
+            if key is None or nonce is not None or _error(response) != "use_dpop_nonce":
+                return response
+            if not challenged:
+                return response
+            nonce = challenged
+
     async def client_form(self, identity: AgentIdentity | None = None) -> dict[str, str]:
         metadata = await self.metadata()
         actor = identity or self.agent.identity
@@ -862,6 +890,42 @@ def _error(response: httpx.Response) -> str | None:
         return None
     error = payload.get("error") if isinstance(payload, dict) else None
     return error if isinstance(error, str) else None
+
+
+def _dpop_refusal(metadata: Any, response: httpx.Response) -> str | None:
+    """Why the token endpoint refused a request for its DPoP proof, before the condition
+    under test was reached; `None` when it didn't. The suite signs proofs with ES256 only,
+    and only when the issuer's metadata lists it, as a Personal Agent does (§4.5)."""
+
+    code = _error(response)
+    if code not in ("invalid_dpop_proof", "use_dpop_nonce"):
+        return None
+    algorithms = metadata.dpop_signing_alg_values_supported or []
+    if not algorithms:
+        return (
+            f"the token endpoint answered {code}, but the issuer's metadata lists no"
+            " dpop_signing_alg_values_supported, so no DPoP proof was sent: a Personal Agent"
+            " sends one only when it is listed (§4.5, RFC 9449 §5.1)"
+        )
+    if DPOP_ALGORITHM not in algorithms:
+        return (
+            f"the token endpoint answered {code}; the suite signs DPoP proofs with ES256 only,"
+            f" and the issuer lists {', '.join(algorithms)}: not a finding against the company"
+        )
+    return (
+        f"the token endpoint refused the suite's ES256 DPoP proof with {code}, so the"
+        " condition under test wasn't reached (RFC 9449 §4.3)"
+    )
+
+
+#: Why an `invalid_grant` to a refused client assertion decides nothing at a company that
+#: sets `auth.disabled` (§3.2): having never issued a refresh token, it may answer every
+#: refresh with `invalid_grant` without verifying the assertion.
+AUTH_DISABLED_CAUSE = (
+    "poppy.json sets auth.disabled, and a company that does and has never issued a refresh"
+    " token may answer every refresh with invalid_grant without verifying the client"
+    " assertion (§3.2): invalid_grant doesn't show whether the assertion was checked"
+)
 
 
 def expect_refusal(response: httpx.Response, status: int, error: str | None, what: str) -> None:
@@ -938,26 +1002,45 @@ async def _client_assertion(ctx: ConformanceContext, fixture: FixtureCase) -> No
         audience = metadata.token_endpoint
     if mutation.get("aud_array"):
         audience = [metadata.issuer, "https://other-company.example"]
-    claims = ctx.claims(subject=client_id, audience=audience)
     headers: dict[str, Any] = {}
     identity = None
     if mutation.get("signer") == "stranger":
         identity = AgentIdentity(domain=ctx.agent.identity.domain, name="Stranger", kid="key-1")
         if mutation.get("embed_jwk"):
             headers["jwk"] = identity.jwks["keys"][0]
-    client_assertion = ctx.assertion(
-        claims, identity=identity, algorithm=mutation.get("alg", "ES256"), headers=headers
-    )
-    form = {
-        "grant_type": "refresh_token",
-        "refresh_token": "rt_conformance_unknown",
-        "client_id": client_id,
-        "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-        "client_assertion": client_assertion,
-    }
-    response = await ctx.token_request(form)
+    sent: list[str] = []
+
+    def form() -> dict[str, str]:
+        # A fresh assertion, with its own jti, for each attempt.
+        claims = ctx.claims(subject=client_id, audience=audience)
+        sent.append(
+            ctx.assertion(
+                claims, identity=identity, algorithm=mutation.get("alg", "ES256"), headers=headers
+            )
+        )
+        return {
+            "grant_type": "refresh_token",
+            "refresh_token": "rt_conformance_unknown",
+            "client_id": client_id,
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": sent[-1],
+        }
+
+    response = await ctx.assertion_probe(form)
+    refusal = _dpop_refusal(metadata, response)
+    if refusal is not None:
+        raise SkipCase(refusal)
+    if (
+        fixture.expect["error"] == "invalid_client"
+        and _error(response) == "invalid_grant"
+        and (await ctx.company()).document.sign_in_disabled
+    ):
+        raise SkipCase(AUTH_DISABLED_CAUSE)
     expect_refusal(response, fixture.expect["status"], fixture.expect["error"], fixture.id)
-    check(client_assertion not in response.text, "a refusal never echoes the assertion")
+    check(
+        all(assertion not in response.text for assertion in sent),
+        "a refusal never echoes the assertion",
+    )
 
 
 @case(
@@ -2878,6 +2961,57 @@ async def _agent_protocols_described(ctx: ConformanceContext, _: FixtureCase) ->
             document = (await ctx.send("GET", url)).json()
             for entry in (document.get("agent") or {}).get("protocols") or []:
                 check("description" not in entry, f"{version}: nothing 1.0 adds (§3.4)")
+
+
+@case("protocol.organization-logo")
+async def _organization_logo(ctx: ConformanceContext, _: FixtureCase) -> None:
+    """From 1.1 a company SHOULD list `organization.logo_uri`, an HTTPS URL (§3.1): a
+    recommendation, so a company that lists none is skipped with the reason, never failed."""
+
+    document = (await ctx.company()).document
+    if document.organization.logo_uri is None:
+        if not version_defines(document.protocol_version, LOGO_RECOMMENDED_SINCE):
+            raise SkipCase("1.0 doesn't recommend a logo, and the company lists none")
+        raise SkipCase(
+            "the company lists no organization.logo_uri, which 1.1 recommends (SHOULD, §3.1):"
+            " a square PNG or JPEG of at least 512 x 512 pixels, over HTTPS (guides)"
+        )
+    # Discovery checked it is an HTTPS URL; the document is used with it.
+    check(document.organization.logo_uri.startswith("https://"), "the logo is an HTTPS URL")
+
+
+@case("protocol.terms-of-service")
+async def _terms_of_service(ctx: ConformanceContext, _: FixtureCase) -> None:
+    """`tos_uri` on an `apis` or `agent.protocols` entry is an HTTPS URL (§3.1, from 1.1),
+    and an OpenAPI API's SHOULD be the URL its description gives in `info.termsOfService`,
+    when it gives one: when they differ, Personal Agents use `tos_uri`, and the case is
+    skipped with the reason, never failed."""
+
+    document = (await ctx.company()).document
+    entries = [*document.apis, *(document.agent.protocols if document.agent else ())]
+    linked = [entry for entry in entries if entry.tos_uri is not None]
+    if not linked:
+        raise SkipCase("the company links no terms of service (tos_uri is optional, §3.1)")
+    for entry in linked:
+        check(str(entry.tos_uri).startswith("https://"), "every tos_uri is an HTTPS URL")
+    client = DiscoveryClient(reactor=ctx.agent.reactor, protocol_versions=ctx.protocol_versions)
+    for api in document.apis:
+        if api.type != "openapi" or api.tos_uri is None:
+            continue
+        # As other public metadata: through the URL safety policy, at most 10 MiB, a longer
+        # description inconclusive (upstream's company kit, #100).
+        try:
+            description = await client.fetch_api_description(api)
+        except DiscoveryError as error:
+            raise SkipCase(f"the OpenAPI description could not be read ({error.code})") from error
+        info = description.get("info")
+        own = info.get("termsOfService") if isinstance(info, dict) else None
+        if own is not None and own != api.tos_uri:
+            raise SkipCase(
+                f"the OpenAPI API's tos_uri ({api.tos_uri}) isn't its description's"
+                f" info.termsOfService ({own}): they SHOULD be the same URL, and Personal"
+                " Agents use tos_uri (§3.1)"
+            )
 
 
 @case("protocol.supported-versions-published")

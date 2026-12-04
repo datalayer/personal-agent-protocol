@@ -137,7 +137,7 @@ export function createCompanyDefaultsPlugin(
 ) {
   return definePlugin({
     name: "personal-agent-protocol.company",
-    version: "1.1.0-alpha.1",
+    version: "1.1.0-alpha.2",
     contributionPoints: [
       CompanyStores,
       CompanyAccounts,

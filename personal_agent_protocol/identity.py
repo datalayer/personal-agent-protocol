@@ -138,10 +138,14 @@ class AgentIdentityClient:
         if self._owned_http is not None:
             await self._owned_http.aclose()
 
-    async def fetch_metadata(self, client_id: str) -> ClientMetadata:
-        """Fetch client metadata without redirects and bind it to ``client_id``."""
+    async def fetch_metadata(self, client_id: str, *, fresh: bool = False) -> ClientMetadata:
+        """Fetch client metadata without redirects and bind it to ``client_id``.
 
-        requested, data = await self._client_document(client_id)
+        `fresh` fetches it again rather than using a cached copy, and caches what it gets:
+        before a company retires a protocol version, it reads each agent's `poppy` list
+        (§4.1, from 1.1) from a fresh copy (guides, *Serving several versions*)."""
+
+        requested, data = await self._client_document(client_id, fresh=fresh)
         try:
             metadata = ClientMetadata.model_validate(data)
         except ValidationError as exc:
@@ -180,8 +184,9 @@ class AgentIdentityClient:
             )
         return metadata
 
-    async def _client_document(self, client_id: str) -> tuple[str, object]:
-        """The document at a `client_id`, cached, and the URL it was fetched at."""
+    async def _client_document(self, client_id: str, *, fresh: bool = False) -> tuple[str, object]:
+        """The document at a `client_id`, cached, and the URL it was fetched at; `fresh`
+        fetches it again whatever is cached."""
 
         requested = self._fetchable_url(client_id)
         now = self._cache.now()
@@ -190,7 +195,11 @@ class AgentIdentityClient:
             raise type(remembered[1])(remembered[1].code, "Client metadata could not be fetched")
         try:
             data = await self._cached_json(
-                f"pap.client-metadata:{requested}", requested, max_redirects=0, required_host=None
+                f"pap.client-metadata:{requested}",
+                requested,
+                max_redirects=0,
+                required_host=None,
+                fresh=fresh,
             )
         except (DiscoveryError, IdentityError) as error:
             _remember(self._unfetchable, requested, (now + self._unfetchable_for, error), now)
@@ -273,9 +282,15 @@ class AgentIdentityClient:
             ) from exc
 
     async def _cached_json(
-        self, key: str, url: str, *, max_redirects: int, required_host: str | None
+        self,
+        key: str,
+        url: str,
+        *,
+        max_redirects: int,
+        required_host: str | None,
+        fresh: bool = False,
     ) -> object:
-        cached = await self._cache.get(key)
+        cached = None if fresh else await self._cache.get(key)
         if cached is not None:
             return cached.value
         value, final_url, headers = await self._get_json(

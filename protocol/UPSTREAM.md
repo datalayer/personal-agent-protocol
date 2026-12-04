@@ -6,7 +6,8 @@
 - Version 1.0 implemented, the default since SDK 0.36: 1.0 as published, frozen on 2026-11-14 (commit 8c02b42), since SDK 0.37
 - Version 1.0 specification: https://personalagentprotocol.org/docs/1.0/spec
 - Upstream source: commit 8c02b42 of https://github.com/personal-agent-protocol/personal-agent-protocol for 1.0; commit 4803900 for 0.4 (the frozen text as of ed47408, which only dropped the word "draft" from it)
-- Last reviewed by this repository: 2026-11-17 (through 6764732)
+- Draft 1.1 implemented, in the pre-releases only (1.1.0aN), each addition off until turned on: upstream through commit d607f4e (2026-12-04)
+- Last reviewed by this repository: 2026-12-04 (through d607f4e)
 - Specification: https://personalagentprotocol.org/docs/0.4/spec
 - Guides: https://personalagentprotocol.org/docs/0.4/guides
 - Operations extension: version 3
@@ -64,6 +65,21 @@ unchanged: where the 1.0 text differs, the SDK applies it at 1.0 only, by the
 version the Session or document uses. What happens to an operation in flight at
 sign-out is open upstream (issue #84); the docs' open-topics page says what the
 reference companies do today.
+
+Draft 1.1 opened upstream on 2026-11-17 (a1deeab) at /docs/spec; 1.0 stays
+frozen (its pages' hashes in content/versions/versions.json, which lists 1.1
+with no `published` date). The pre-releases implement it as a named version,
+1.0 staying the default, and each addition off until a caller turns it on.
+1.1.0a1 took it through 589743a (2026-11-18): `offline_access`, operator
+signatures at the authorization server, replacing a User ID, and listed tasks
+in feedback. 1.1.0a2 takes it through d607f4e (2026-12-04): the versions every
+install implements in the agent's client metadata (`poppy`, fa7ed4c), terms of
+service on `apis` and `agent.protocols` entries (`tos_uri`, 39a3d17), a
+recommended company logo and the placeholder without one (c122358), the guides'
+notes of bab265b, and the company kit's validator fixes of d607f4e as they
+apply to this repository's conformance suite (kit only: no spec text). d8e6ad0
+changes the videos page only. The kit's schemas did not change after 8c02b42.
+When upstream publishes 1.1, a release makes it the default on the stable line.
 
 Draft 1.0 opened upstream on 2026-11-11 (272cab0, "Start the 1.0 draft") at
 /docs/spec: 0.4 plus fixes for problems implementers find, which can include

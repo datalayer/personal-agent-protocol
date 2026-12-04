@@ -2539,6 +2539,209 @@
       "description": "At 1.0 every agent.protocols entry of poppy.json has a non-empty description (§3.1, §8.1); the company's 0.4 document, if any, has none, since 0.4 doesn't define it (§3.4). Nothing to check at 0.4."
     },
     {
+      "id": "protocol.organization-logo",
+      "kind": "positive",
+      "role": "company",
+      "requirements": [
+        "PAP11-3.1-01",
+        "GUIDE11-co-logo-01"
+      ],
+      "description": "organization.logo_uri, which a company SHOULD list from 1.1, is an HTTPS URL (§3.1). A recommendation: a company that lists none is skipped with the reason, never failed."
+    },
+    {
+      "id": "protocol.terms-of-service",
+      "kind": "positive",
+      "role": "company",
+      "requirements": [
+        "PAP11-3.1-02",
+        "GUIDE11-co-terms-01"
+      ],
+      "description": "tos_uri on an apis or agent.protocols entry is an HTTPS URL (§3.1, from 1.1); an OpenAPI API's SHOULD be the URL its description gives in info.termsOfService, when it gives one, and Personal Agents use tos_uri when they differ. Skipped with the reason when no entry links terms, or when the two differ."
+    },
+    {
+      "id": "protocol.terms-of-service-read",
+      "kind": "positive",
+      "role": "personal-agent",
+      "requirements": [
+        "PAP11-3.1-03",
+        "GUIDE11-pa-logo-01"
+      ],
+      "check": "discovery_document",
+      "description": "A Personal Agent reads tos_uri on apis and agent.protocols entries (§3.1, from 1.1), and uses it over the terms an API publishes itself; an entry without one has none. A 1.0 document may carry it too: a 1.0 Personal Agent ignores it as a field it doesn't recognize.",
+      "input": {
+        "protocol_version": "1.1",
+        "organization": {
+          "name": "Example Company",
+          "domain": "example.com",
+          "logo_uri": "https://example.com/logo.png"
+        },
+        "agent": {
+          "protocols": [
+            {
+              "type": "poppy",
+              "endpoint": "https://api.example.com/poppy/conversations",
+              "description": "Anything about your orders",
+              "tos_uri": "https://example.com/legal/agent-terms"
+            }
+          ]
+        },
+        "apis": [
+          {
+            "type": "mcp",
+            "url": "https://mcp.example.com/mcp",
+            "description": "Product search and sizing",
+            "tos_uri": "https://example.com/legal/catalog-terms"
+          },
+          {
+            "type": "openapi",
+            "url": "https://api.example.com/openapi.json",
+            "description": "Orders"
+          }
+        ]
+      },
+      "expect": {
+        "valid": true,
+        "agent_terms": [
+          "https://example.com/legal/agent-terms"
+        ],
+        "api_terms": [
+          "https://example.com/legal/catalog-terms",
+          null
+        ],
+        "monogram": "EC"
+      }
+    },
+    {
+      "id": "protocol.terms-of-service-https",
+      "kind": "negative",
+      "role": "personal-agent",
+      "requirements": [
+        "PAP11-3.1-03"
+      ],
+      "check": "discovery_document",
+      "description": "tos_uri is an HTTPS URL (§3.1): a document whose entry links terms over plain HTTP is not used.",
+      "input": {
+        "protocol_version": "1.1",
+        "organization": {
+          "name": "Example",
+          "domain": "example.com"
+        },
+        "apis": [
+          {
+            "type": "mcp",
+            "url": "https://mcp.example.com/mcp",
+            "description": "Search",
+            "tos_uri": "http://example.com/terms"
+          }
+        ]
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "protocol.client-versions",
+      "kind": "positive",
+      "role": "personal-agent",
+      "requirements": [
+        "PAP11-4.1-01"
+      ],
+      "check": "client_metadata",
+      "description": "poppy in a Personal Agent's client metadata lists the versions every install implements (§4.1, from 1.1): one protocol entry per major version, its newest minor, which covers the earlier minors, and each extension's major versions as Strings. Client metadata without it is still valid.",
+      "input": {
+        "client_id": "https://agent.example/agent.json",
+        "client_name": "Example Agent",
+        "jwks_uri": "https://agent.example/jwks.json",
+        "redirect_uris": [
+          "https://agent.example/oauth/callback"
+        ],
+        "token_endpoint_auth_method": "private_key_jwt",
+        "poppy": {
+          "protocol_versions": [
+            "1.1"
+          ],
+          "extensions": {
+            "operations": [
+              "3"
+            ],
+            "links": [
+              "1"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "valid": true,
+        "implements": {
+          "1.0": true,
+          "1.1": true,
+          "1.2": false,
+          "2.0": false,
+          "0.4": false
+        },
+        "extensions": {
+          "operations": "3",
+          "links": "1"
+        }
+      }
+    },
+    {
+      "id": "protocol.client-versions-one-per-major",
+      "kind": "negative",
+      "role": "personal-agent",
+      "requirements": [
+        "PAP11-4.1-01"
+      ],
+      "check": "client_metadata",
+      "description": "poppy.protocol_versions has one entry per major version (§4.1): listing 1.0 beside 1.1 is refused, since 1.1 already says 1.0.",
+      "input": {
+        "client_id": "https://agent.example/agent.json",
+        "client_name": "Example Agent",
+        "jwks_uri": "https://agent.example/jwks.json",
+        "redirect_uris": [],
+        "token_endpoint_auth_method": "private_key_jwt",
+        "poppy": {
+          "protocol_versions": [
+            "1.0",
+            "1.1"
+          ]
+        }
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
+      "id": "protocol.client-versions-strings",
+      "kind": "negative",
+      "role": "personal-agent",
+      "requirements": [
+        "PAP11-4.1-01"
+      ],
+      "check": "client_metadata",
+      "description": "An extension's versions in poppy are major versions as Strings (§4.1): a number is refused.",
+      "input": {
+        "client_id": "https://agent.example/agent.json",
+        "client_name": "Example Agent",
+        "jwks_uri": "https://agent.example/jwks.json",
+        "redirect_uris": [],
+        "token_endpoint_auth_method": "private_key_jwt",
+        "poppy": {
+          "protocol_versions": [
+            "1.1"
+          ],
+          "extensions": {
+            "operations": [
+              3
+            ]
+          }
+        }
+      },
+      "expect": {
+        "valid": false
+      }
+    },
+    {
       "id": "protocol.organization-domain-port",
       "kind": "positive",
       "role": "personal-agent",

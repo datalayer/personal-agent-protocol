@@ -23,10 +23,11 @@ Unknown or internal symbols are deliberately excluded.
 - [`AgentProtocol`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. A conversation protocol the Company Agent speaks (§3.1, §8.1); read `access` with
 - [`Alternative`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Another way to do a task (§8.2): `instructions`, `references`, or both.
 - [`AlternativeReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Where an alternative points (§8.2): an OpenAPI operation, an MCP tool, or a page.
+- [`API_DESCRIPTION_BYTES`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Const; entry `.`. The most an OpenAPI description may weigh by default: 10 MiB, as upstream's company kit.
 - [`ApiCallOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Interface; entry `.`. Public TypeScript interface `ApiCallOptions`.
 - [`ApiClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Class; entry `.`. Read and change through a company's API, the credentials host-owned.
 - [`ApiClientOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Interface; entry `.`. Public TypeScript interface `ApiClientOptions`.
-- [`ApiDescriptor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Public TypeScript interface `ApiDescriptor`.
+- [`ApiDescriptor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. An API the Company lists (§3.1, section 7): its `type`, `url`, a `description` that helps the
 - [`ApiError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Class; entry `.`. The company refused an API call; `code` is its error, never its body.
 - [`ApiResponse`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Interface; entry `.`. An API answer: the body, the operation to approve (`403 approval_required`), or the company's
 - [`Approval`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. A statement that this revision of an operation is approved (Operations 5, 6).
@@ -86,9 +87,14 @@ Unknown or internal symbols are deliberately excluded.
 - [`chooseProtocolVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The newest version, among `protocolVersion` and `supportedVersions`, that is compatible with
 - [`chosenVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The version a Personal Agent that implements `implemented` (this SDK's default versions
 - [`clearsContext`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether a message sets a `context` field to `null` to clear it (§8.4): 1.0's, so a Personal
+- [`CLIENT_VERSIONS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version that defines `poppy` in a Personal Agent's client metadata (§4.1): the
 - [`ClientAssertionClaims`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Interface; entry `.`. The claims of a `private_key_jwt` client assertion (§4.1).
 - [`ClientAssertionOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Interface; entry `.`. Public TypeScript interface `ClientAssertionOptions`.
+- [`clientImplements`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether every install implements protocol `version` (§3.4, §4.1): an entry compatible with it
+- [`clientImplementsExtension`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether every install implements extension `name` at major `version`.
 - [`ClientMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Public TypeScript interface `ClientMetadata`.
+- [`clientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The `poppy` member a Personal Agent lists in its client metadata (§4.1, from 1.1), from the
+- [`ClientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. `poppy` in a Personal Agent's client metadata document (§4.1, from 1.1): the versions every one
 - [`Clock`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Public TypeScript interface `Clock`.
 - [`Clocks`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `Clocks`.
 - [`companyExtension`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The Company's entry for `name` at `version` (§3.3), or `undefined`.
@@ -174,7 +180,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`DpopProofRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. What one DPoP proof is signed for (§4.5, RFC 9449 §4.2).
 - [`DpopProver`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Sign the DPoP proof of one request (§4.5).
 - [`DpopProvers`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. `DpopProver`: the DPoP proof of a request, when the Company lists ES256 or bound a token.
-- [`DRAFT_PROTOCOL_REVISION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The draft 1.1 text implemented: upstream on 2026-11-18 (commit 589743a).
+- [`DRAFT_PROTOCOL_REVISION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The draft 1.1 text implemented: upstream on 2026-12-04 (commit d607f4e).
 - [`DRAFT_PROTOCOL_VERSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. Upstream's draft 1.1, unpublished: available when named, and it may change.
 - [`Ed25519OperatorKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Class; entry `.`. An operator's Ed25519 key in this process's memory.
 - [`effectiveChanges`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A hint's `changes`, with a value this SDK doesn't know read as `irreversible` (§4.4).
@@ -194,6 +200,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`FeedbackError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Class; entry `.`. The company refused a feedback report: `invalid_request`, `rate_limited`, a token error.
 - [`FeedbackReport`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Type; entry `.`. One report of what the company offers no way to do through the protocol (§9.3).
 - [`FeedbackReportOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Interface; entry `.`. Public TypeScript interface `FeedbackReportOptions`.
+- [`fetchApiDescription`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Value; entry `.`. Public TypeScript value `fetchApiDescription`.
 - [`FetchedPage`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/pages.ts) — Interface; entry `.`. A website page as the agent's own HTTP client got it. Content from the company (§10.1): data
 - [`fetchMcpServerMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Value; entry `.`. Public TypeScript value `fetchMcpServerMetadata`.
 - [`fetchSkill`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Value; entry `.`. Public TypeScript value `fetchSkill`.
@@ -228,6 +235,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`JwksRequestOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/identity.ts) — Interface; entry `.`. Public TypeScript interface `JwksRequestOptions`.
 - [`jwkThumbprint`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/crypto.ts) — Function; entry `.`. A public JWK's RFC 7638 SHA-256 thumbprint: a Session JWT's `kid` (§5.2).
 - [`JWT_CLIENT_ASSERTION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Const; entry `.`. Public TypeScript const `JWT_CLIENT_ASSERTION`.
+- [`keepsAnyVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether the agent implements one of `serving`, the versions a Company will keep serving: when
 - [`KNOWN_API_TYPES`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Const; entry `.`. The API types this SDK speaks.
 - [`KNOWN_CONVERSATION_ERRORS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/conversations.ts) — Const; entry `.`. The conversation error codes this version defines (§7, §8.13, §5.6, §3.3): a code outside them
 - [`knownApis`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Function; entry `.`. The advertised APIs of a type this SDK speaks, in the company's order.
@@ -246,6 +254,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`ListedTask`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. A task the Company already knows can't be done, listed in `feedback.tasks` with an ID to
 - [`listsOfflineAccess`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether the issuer lists `offline_access` in `scopes_supported` (§4.4): a Personal Agent
 - [`listsResource`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether `protected_resources` names `https://{domain}` (§3.2).
+- [`LOGO_RECOMMENDED_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version from which a Company SHOULD list `organization.logo_uri` (§3.1).
 - [`MAX_LISTED_TASKS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The most tasks a Company lists in `feedback.tasks` (§9.3): a Personal Agent that gets more
 - [`mayReplaceUnused`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/user-ids.ts) — Function; entry `.`. Whether a Personal Agent may replace an ID on its own (§5.1): 28 days have passed since it
 - [`MCP_PROTOCOL_VERSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Const; entry `.`. Public TypeScript const `MCP_PROTOCOL_VERSION`.
@@ -274,6 +283,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`messageLinks`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The web pages a Company message refers to (Links 3); none without the extension.
 - [`messageOperation`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A Company message's operation, for the User's approval (Operations 4).
 - [`MetadataCache`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/caching.ts) — Class; entry `.`. Public TypeScript class `MetadataCache`.
+- [`MetadataRequestOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/identity.ts) — Interface; entry `.`. Public TypeScript interface `MetadataRequestOptions`.
 - [`MIN_MODULUS_BITS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/blind.ts) — Const; entry `.`. Smaller moduli are refused (RFC 9474 §7; 3072 bits is suggested).
 - [`needsIssuer`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether the Company offers sign-in, which needs an OAuth issuer (§3.2).
 - [`negotiateExtensions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. The extensions this agent uses with a Company, one version each (§3.3, §3.4): for each
@@ -326,6 +336,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`optionalContribution`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Function; entry `.`. The highest-priority provider for an optional PAP point, `undefined` when there is none.
 - [`Organization`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Who the Company says it is (§3.1). `domain` is its identity; `name` and `logo_uri` are what the
 - [`organizationLabel`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The Company's name with its domain beside it, `Manzanita (manzanita.example)`; only the
+- [`organizationMonogram`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A placeholder to draw where the logo would be (guides, *Finding a company*, from 1.1): when
 - [`pageCarriesSession`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/pages.ts) — Function; entry `.`. Whether a page fetch carries the Session header (§5.2): an HTTPS URL whose host is exactly
 - [`PageClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/pages.ts) — Class; entry `.`. Fetch a company's website pages without a browser, in a Session, signed out.
 - [`PageClientOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/pages.ts) — Interface; entry `.`. Public TypeScript interface `PageClientOptions`.
@@ -371,6 +382,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`parseApprovalHeader`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The approval a `Poppy-Approval` value states, or `undefined`.
 - [`parseAuthor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Who wrote a message (§7.4): `type`, and the Company's optional `id`, `name`, `image`.
 - [`parseClientMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseClientMetadata`.
+- [`parseClientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. `poppy` of client metadata, checked (§4.1): `ProtocolValidationError` when it is ill-formed.
 - [`parseConversationEvent`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseConversationEvent`.
 - [`parseConversationEventPage`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseConversationEventPage`.
 - [`parseConversationState`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The four state fields of a response, read as §8.7 says (`parseConversationEventPage` uses it).
@@ -522,6 +534,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`TelemetryValue`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Type; entry `.`. Public TypeScript type `TelemetryValue`.
 - [`termsDifferences`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. Where `terms` disagree with what the agent asked for, or with the `summary`.
 - [`termsLeaves`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The values of an operation's `terms`, keyed by their dotted paths.
+- [`termsOfService`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The URL of an API's terms of service (§3.1, from 1.1): the entry's `tos_uri` when it has one,
 - [`TextDelta`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/conversations.ts) — Interface; entry `.`. A piece of a message still being written (SSE `text-delta`, §7.6): for
 - [`TokenErrorClass`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Type; entry `.`. Error classes a token request raises: each takes `(code, message, options)`.
 - [`tokenHash`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/crypto.ts) — Value; entry `.`. Public TypeScript value `tokenHash`.
@@ -529,6 +542,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`TokenResponse`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Interface; entry `.`. A token endpoint's answer, as on the wire (§4.7): plain OAuth.
 - [`TokenStore`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Public TypeScript interface `TokenStore`.
 - [`TokenStores`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `TokenStores`.
+- [`TOS_URI_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version that defines `tos_uri` on `apis` and `agent.protocols` entries (§3.1). A
 - [`TransportError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/errors.ts) — Class; entry `.`. Public TypeScript class `TransportError`.
 - [`UCP_AGENT_HEADER`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ucp.ts) — Const; entry `.`. The header a UCP REST request names the platform profile in (UCP extension 3, 4).
 - [`UCP_EXTENSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ucp.ts) — Const; entry `.`. The extension's name and version in `extensions` and `Poppy-Extensions` (UCP extension 2).

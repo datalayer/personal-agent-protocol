@@ -79,6 +79,11 @@ import { Clocks, type Clock, type PapCoreOptions } from "../reactor.js";
 import type { SecretValue } from "../secret.js";
 
 export const DOMAIN = "manzanita.example";
+/** Manzanita's logo, a square image (§3.1; guides, *Adopting the protocol*). */
+export const LOGO_URI = `https://${DOMAIN}/logo.png`;
+/** The terms of service for talking with its agent, and for its API (§3.1, from 1.1). */
+export const AGENT_TERMS = `https://${DOMAIN}/legal/agent-terms`;
+export const API_TERMS = `https://${DOMAIN}/legal/api-terms`;
 export const ADA = { email: "ada@example.com", password: "correct horse battery staple" } as const;
 export const ADA_CODE = "246810";
 /** The page an order reply refers to, sent as a link to an agent that lists Links (Links 3). */
@@ -166,6 +171,10 @@ export const CONFIG_OPTIONS: CompanyConfigOptions = {
     { id: "installments", task: "Pay in installments" },
     { id: "split-payment", task: "Split a payment across two cards" },
   ],
+  // Its logo (§3.1, which 1.1 recommends) and the terms of its agent and its API (§3.1, from
+  // 1.1): the API's are the URL its OpenAPI description gives too.
+  logoUri: LOGO_URI,
+  tosUris: { agent: AGENT_TERMS, openapi: API_TERMS },
   feedbackAnswers: {
     "Pay with a gift card": {
       instructions: "Gift cards are applied on the checkout page, before paying.",
@@ -310,7 +319,7 @@ export class ManzanitaApi implements CompanyApi {
   openapi(): Record<string, unknown> {
     return {
       openapi: "3.1.0",
-      info: { title: "Manzanita Outfitters", version: "1" },
+      info: { title: "Manzanita Outfitters", version: "1", termsOfService: API_TERMS },
       paths: {
         "/api/orders": { get: { summary: "Your orders (orders:read)" } },
         "/api/orders/{order_id}/exchanges": {

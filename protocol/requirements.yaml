@@ -1,4 +1,4 @@
-# Personal Agent Protocol 0.4 as published (upstream 4803900, frozen text as of ed47408), Operations version 3, Mediated Sign-In and Browser Control version 1, what 1.0 as published (upstream 8c02b42) changes, and what draft 1.1 (upstream 589743a) adds: the normative requirement ledger.
+# Personal Agent Protocol 0.4 as published (upstream 4803900, frozen text as of ed47408), Operations version 3, Mediated Sign-In and Browser Control version 1, what 1.0 as published (upstream 8c02b42) changes, and what draft 1.1 (upstream d607f4e) adds: the normative requirement ledger.
 #
 # requirements: every MUST, MUST NOT, SHOULD, and SHOULD NOT of the specification
 # (source: spec, the default), the Operations extension (source: operations), the
@@ -13,14 +13,14 @@
 # (test_conformance.py, against the reference company over TLS).
 # status: implemented | partial | open | not-applicable, with a reason unless implemented.
 # version: '1.0' marks a statement 1.0 as published adds or changes (PAP10-*), '1.1' one that
-# draft 1.1 (upstream 589743a) adds (PAP11-*), and '0.4' one that holds at 0.4 only; an entry
+# draft 1.1 (upstream d607f4e) adds (PAP11-*), and '0.4' one that holds at 0.4 only; an entry
 # without it holds at every version.
 # test_requirements.py checks every test and case exists.
 
 protocol: personal-agent-protocol
 profile: '0.4'
 upstream_revision: '2026-11-10'
-reviewed: '2026-11-25'
+reviewed: '2026-12-04'
 sources:
   spec-1.1: https://personalagentprotocol.org/docs/spec
   spec-1.0: https://personalagentprotocol.org/docs/1.0/spec
@@ -4395,6 +4395,73 @@ requirements:
   - protocol.feedback-listed-tasks
   - protocol.feedback-report-forms
   - protocol.listed-tasks-not-at-10
+- id: PAP11-3.1-01
+  version: '1.1'
+  section: '3.1'
+  level: SHOULD
+  role: company
+  text: "organization: The Company's display name, its domain, and its logo_uri, an HTTPS URL of the Company's logo, named as in client metadata (4.1), which the Company SHOULD include."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.logo_uri
+  - personal_agent_protocol.company.service:CompanyService.discovery_document
+  - personal_agent_protocol.models:Organization.logo_uri
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_the_terms_a_company_may_link
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_placeholder_drawn_from_the_name
+  conformance:
+  - protocol.organization-logo
+- id: PAP11-3.1-02
+  version: '1.1'
+  section: '3.1'
+  level: SHOULD
+  role: company
+  text: "When an API also publishes terms of service itself, in its OpenAPI description's info.termsOfService or its protected resource metadata's resource_tos_uri (RFC 9728 §2), tos_uri SHOULD be the same URL. If they differ, the Personal Agent uses tos_uri."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.tos_uris
+  - personal_agent_protocol.company.service:CompanyService.discovery_document
+  - personal_agent_protocol.models:ApiDescriptor.terms_of_service
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_company_links_the_terms_of_its_agent_and_its_api
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_an_agent_uses_tos_uri_over_the_apis_own_terms
+  conformance:
+  - protocol.terms-of-service
+- id: PAP11-3.1-03
+  version: '1.1'
+  section: '3.1'
+  level: SHOULD
+  role: personal-agent
+  text: "A Personal Agent doesn't have to ask the User before calling an API or starting a conversation. When it does ask, it SHOULD link the entry's terms of service."
+  status: partial
+  implementation:
+  - personal_agent_protocol.models:ApiDescriptor.terms_of_service
+  - personal_agent_protocol.models:AgentProtocol.tos_uri
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_an_agent_uses_tos_uri_over_the_apis_own_terms
+  conformance:
+  - protocol.terms-of-service-read
+  - protocol.terms-of-service-https
+  reason: The SDK reads each entry's terms (tos_uri, else the API's own); whether and how the User is asked before a call or a conversation is the host's, which links them.
+- id: PAP11-4.1-01
+  version: '1.1'
+  section: '4.1'
+  level: MUST NOT
+  role: personal-agent
+  text: "poppy is optional. It lists the versions every install of the Personal Agent implements. A Personal Agent MUST NOT list a version that any of its installs doesn't implement. Each request still declares its versions in Poppy-Version and Poppy-Extensions (3.4)."
+  status: partial
+  implementation:
+  - personal_agent_protocol.models:client_versions
+  - personal_agent_protocol.models:ClientVersions
+  - personal_agent_protocol.demo.kit:AgentIdentity.listed_versions
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_an_agent_lists_the_versions_every_install_implements
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_versions_list_that_says_something_else_is_refused
+  conformance:
+  - protocol.client-versions
+  - protocol.client-versions-one-per-major
+  - protocol.client-versions-strings
+  reason: client_versions lists only versions this SDK implements, one per major version; which SDK each of an agent's installs runs is the host's to know, so it lists what all of them implement.
 guide:
 - id: GUIDE-secrets-01
   source: guide
@@ -6170,3 +6237,136 @@ guide:
   - personal_agent_protocol.feedback:FeedbackReport.listed
   tests:
   - personal_agent_protocol/__tests__/test_draft_11.py::test_a_listed_task_is_reported_by_its_id
+- id: GUIDE11-pa-logo-01
+  source: guide
+  section: Finding a company (draft 1.1)
+  level: SHOULD
+  role: personal-agent
+  text: "When a company lists no logo, or it doesn't load, show the name and domain without it, or with a placeholder you draw from the name."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.models:Organization.monogram
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_placeholder_drawn_from_the_name
+  conformance:
+  - protocol.terms-of-service-read
+- id: GUIDE11-co-logo-01
+  source: guide
+  section: Adopting the protocol (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "List your logo in organization.logo_uri: a square PNG or JPEG of at least 512 x 512 pixels, served over HTTPS."
+  status: partial
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.logo_uri
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_the_terms_a_company_may_link
+  conformance:
+  - protocol.organization-logo
+  reason: The reference company publishes the HTTPS URL it is given; the image itself, its format and size, are the company's.
+- id: GUIDE11-pa-versions-01
+  source: guide
+  section: Versions (draft 1.1)
+  level: SHOULD
+  role: personal-agent
+  text: "Companies decide when to retire a version from poppy in your client metadata document, so update it with your rollouts: list a version after it reaches your last install, and take one off before you remove it from any install."
+  status: partial
+  implementation:
+  - personal_agent_protocol.models:client_versions
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_an_agent_lists_the_versions_every_install_implements
+  reason: The SDK builds the list from the versions it is given; the rollouts, and so when to list a version, are the host's.
+- id: GUIDE11-co-versions-01
+  source: guide
+  section: Serving several versions (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "Before you retire a version, fetch the client metadata document of each personal agent you accept, without using a cached copy, and check that its poppy list has a version you'll keep serving."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.identity:AgentIdentityClient.fetch_metadata
+  - personal_agent_protocol.models:ClientVersions.keeps_any
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_company_reads_the_versions_from_a_fresh_copy
+- id: GUIDE11-pa-terms-01
+  source: guide
+  section: Using a company's interfaces (draft 1.1)
+  level: SHOULD
+  role: personal-agent
+  text: "When you ask the user before calling an API or starting a conversation, and the entry has a tos_uri, link it in your own words and the user's language, and show its domain. Linking it doesn't mean the user agreed to the terms."
+  status: partial
+  implementation:
+  - personal_agent_protocol.models:ApiDescriptor.terms_of_service
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_an_agent_uses_tos_uri_over_the_apis_own_terms
+  reason: The words, the language and the asking are the host's; the SDK gives the URL to link.
+- id: GUIDE11-co-terms-01
+  source: guide
+  section: API descriptions (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "If an API or your company agent comes with its own terms of service, put their URL in tos_uri on its entry, the same URL as the API's info.termsOfService or resource_tos_uri if it has one. Publish only the URL. If you need acceptance, get it at sign-in or in an operation's terms."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.tos_uris
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_company_links_the_terms_of_its_agent_and_its_api
+  conformance:
+  - protocol.terms-of-service
+- id: GUIDE11-co-resource-metadata-404-01
+  source: guide
+  section: Verifying Sessions (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "Personal agents fetch protected resource metadata at the URL RFC 9728 §3.1 derives from each service's URL. Answer 404 at those paths when you don't publish metadata for the service, without running the Session check there. A 400 or invalid_session instead of a 404 can stop sign-in."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyService.handle
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_no_resource_metadata_is_a_404_with_no_session_check
+- id: GUIDE11-co-signing-alg-01
+  source: guide
+  section: Accepting personal agents (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "Don't require token_endpoint_auth_signing_alg in client metadata. When it's missing, accept client assertions signed with ES256 and with PS384, the algorithms 4.1 has you accept."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.models:ClientMetadata
+  - personal_agent_protocol.company.service:CompanyService.access_token_for
+  tests:
+  - personal_agent_protocol/__tests__/test_published_10.py::test_companies_accept_ps384_assertions_and_delegations
+- id: GUIDE11-pa-sign-in-in-a-host-01
+  source: guide
+  section: Signing in (draft 1.1)
+  level: SHOULD
+  role: personal-agent
+  text: "A personal agent that runs inside another app, such as an MCP server in an MCP host, may not be able to hold a tool call open until the user finishes signing in. Return the authorization URL right away, and ask the user to tell you when they've signed in. Receive the loopback redirect in the background, so the next call finds the signed-in session."
+  status: partial
+  implementation:
+  - personal_agent_protocol.auth:DirectSignInClient.begin
+  tests:
+  - personal_agent_protocol/__tests__/test_auth.py::test_validates_callback_and_keeps_the_code_secret
+  reason: Direct Sign-In begins and completes in two calls, so a host can return the authorization URL at once and complete on the redirect; holding or not holding a tool call open is the host's.
+- id: GUIDE11-co-agent-descriptions-01
+  source: guide
+  section: Your company agent (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "In the description of each agent.protocols entry, name the tasks your company agent handles there, such as order status, returns, sizing, and store policy."
+  status: partial
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.agent_description
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_versions_and_terms.py::test_a_company_links_the_terms_of_its_agent_and_its_api
+  reason: The description is the company's words; the SDK requires one (1.0) and the reference company names its tasks.
+- id: GUIDE11-co-policy-answers-01
+  source: guide
+  section: API descriptions (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "Have operations and tools that answer policy questions return the policy's conditions, such as the return window, who pays return shipping, and the exceptions, not a summary and a link."
+  status: not-applicable
+  implementation: []
+  tests: []
+  reason: What a company's operations and tools return is its own content; the SDK carries it as given.

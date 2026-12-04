@@ -13,6 +13,13 @@ for 0.4 (`protocol_versions`). Where 1.0 changes 0.4's rules (descriptions, port
 refresh tokens bound to their DPoP key, unknown values), the SDK applies them at 1.0; the advice of its spec 10.3 on
 lookalike domains (show the domain with the name) applies to every version.
 
+Upstream's [draft 1.1](https://personalagentprotocol.org/docs/spec), unpublished, is implemented in the pre-releases only
+(1.1.0aN, npm `1.1.0-alpha.N`), synced to upstream `d607f4e` (December 4, 2026) in 1.1.0a2: `offline_access`, operator
+signatures at the authorization server, replacing a User ID, listed tasks in feedback, the versions every install of an agent
+implements in its client metadata (`poppy`), terms of service on `apis` and `agent.protocols` entries (`tos_uri`), and a
+recommended company logo with a placeholder without one. 1.0 stays the default, and each addition is off until a caller turns it
+on: see [Compatibility](/releases/compatibility/).
+
 | Area                                                                                    | Status                                                                                                                                                     |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Discovery document and OAuth metadata                                                   | Implemented in Python and TypeScript                                                                                                                       |

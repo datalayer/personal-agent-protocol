@@ -30,7 +30,21 @@ TypeScript callers should contribute a DNS-aware URL safety policy.
 company gives an `organization.logo_uri`, show the logo next to its
 `organization.name` and `domain`, never in place of the domain, and serve your
 own copy rather than having the user's device load it from the company; the
-device sign-in start carries it as `organization_logo` (`organizationLogo`).
+device sign-in start carries it as `organization_logo` (`organizationLogo`). When a
+company lists no logo, or it doesn't load, show the name and domain without one, or
+with a placeholder drawn from the name: `Organization.monogram`
+(`organizationMonogram(organization)`) gives `MO` for *Manzanita Outfitters*
+(draft 1.1 guides, in the 1.1.0a pre-releases).
+
+From draft 1.1 (the 1.1.0a pre-releases), an entry in `apis` or `agent.protocols`
+may link its terms of service in `tos_uri`, an HTTPS URL (§3.1). Asking the user
+before calling an API or starting a conversation stays your choice; when you ask,
+link the terms in your own words and the user's language, with their domain. Read
+an API's with `ApiDescriptor.terms_of_service(openapi, resource_metadata)`
+(`termsOfService(api, openapi, resourceMetadata)`): the entry's `tos_uri`, used over
+the API's own when they differ, else its OpenAPI `info.termsOfService`, else its
+`resource_tos_uri`. A conversation entry's is its `tos_uri`. Linking them is never
+the user's acceptance.
 
 ### The company's name is unconfirmed
 
@@ -97,9 +111,20 @@ entry per version it supports, `negotiate_extensions(company.document.extensions
 company lists, and `SessionClient.start(..., company=company)` keeps the result as
 the Session's `extensions`, sent in `Poppy-Extensions` on every request with the
 Session header, the same for the Session's life. A host that implements fewer
-passes `extensions` itself. Nothing of the extensions is in the client metadata
-any more, and the company sends an extension's content only to a request that
-declares it.
+passes `extensions` itself. The company sends an extension's content only to a
+request that declares it.
+
+From draft 1.1 (the 1.1.0a pre-releases), the client metadata may also list the
+versions every install of the agent implements, in `poppy` (§4.1): one protocol
+entry per major version, its newest minor (`"1.1"` covers 1.0), and each
+extension's major versions as Strings. Companies read it to decide what to build
+for and when retiring a version breaks no one, so it never lists a version an
+install doesn't implement: list a version once your last install has it, and take
+it off before any install loses it. `client_versions(("1.0", "1.1"), {"operations":
+"3"})` (`clientVersions(["1.0", "1.1"], { operations: "3" })`) builds it from what
+the SDK implements; the demo kit's `AgentIdentity(listed_versions=...)` publishes
+it. Each request still declares its versions in `Poppy-Version` and
+`Poppy-Extensions`.
 
 ## Available now: start a signed-out session
 

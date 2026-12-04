@@ -13,7 +13,10 @@ Python and TypeScript SDKs for the
 [version 1.0](https://personalagentprotocol.org/docs/1.0/spec) as published
 (2026-11-14), the default, and
 [version 0.4](https://personalagentprotocol.org/docs/0.4/spec) (2026-11-10), as
-published, used when named in `protocol_versions`, with the Operations extension v3. See
+published, used when named in `protocol_versions`, with the Operations extension v3.
+Their pre-releases (1.1.0aN) add upstream's draft 1.1, synced to upstream commit
+`d607f4e`, each addition off until turned on: see
+[Where the SDK stands against upstream](#where-the-sdk-stands-against-upstream). See
 [Compatibility](https://personal-agent-protocol.datalayer.tech/releases/compatibility/),
 [Migration](https://personal-agent-protocol.datalayer.tech/releases/migration/),
 the [conformance report](https://personal-agent-protocol.datalayer.tech/protocol/conformance-report/),
@@ -199,6 +202,40 @@ import {
 
 Duplicate JSON members are rejected at Python and TypeScript trust boundaries.
 
+### Where the SDK stands against upstream
+
+Upstream ([personal-agent-protocol/personal-agent-protocol](https://github.com/personal-agent-protocol/personal-agent-protocol))
+has published 1.0 (2026-11-14) and keeps 1.1 as a draft: its
+`content/versions/versions.json` lists 1.1 with no `published` date. This
+repository follows it in two lines:
+
+- **The stable line, 1.0.x** (`pip install personal-agent-protocol`, npm
+  `latest`): 1.0 as published, the default, and 0.4 as published when named.
+- **The pre-releases, 1.1.0aN** (PyPI `1.1.0aN`, npm `1.1.0-alpha.N` under the
+  dist-tag `alpha`): the same, plus upstream's draft 1.1, **synced to upstream
+  commit `d607f4e` (2026-12-04)** in 1.1.0a2. 1.0 stays the default on the wire
+  (`Poppy-Version: 1.0`, `protocol_version` `1.0`), and every draft addition is
+  off until a caller turns it on:
+
+| Draft 1.1 addition                                                          | Turn it on (Python / TypeScript)                                                                                                                    |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.1 as the protocol version (3.4)                                           | `protocol_versions=("1.1",)` on `DiscoveryClient` and `CompanyConfig` / `protocolVersions: ["1.1"]`                                                 |
+| `offline_access` in sign-ins and narrowed refreshes (4.4)                   | `scopes_supported=` on the sign-in clients, `CompanyConfig.offline_access` / `scopesSupported`, `offlineAccess`                                     |
+| Operator signatures at the authorization server (5.3)                       | `WebBotAuthSigner(..., oauth_endpoints=True)`, `OperatorVerifiedAgents` / `oauthEndpoints: true`, `OperatorVerifiedAgents`                          |
+| Replacing a User ID, and a limit on new ones per `client_id` (5.1)          | `replace_user_id`, `CompanyConfig.new_user_ids_per_client` / `replaceUserId`, `newUserIdsPerClient`                                                 |
+| Listed tasks in feedback (9.3), only between two sides that name 1.1        | `CompanyConfig.feedback_tasks`, `FeedbackReport.listed` / `feedbackTasks`, `listedReport`                                                           |
+| The versions every install implements, in the agent's client metadata (4.1) | `client_versions(...)` as `poppy`, read with `fetch_metadata(..., fresh=True)` and `ClientVersions.keeps_any` / `clientVersions`, `keepsAnyVersion` |
+| Terms of service on `apis` and `agent.protocols` entries (3.1)              | `CompanyConfig.tos_uris`, `ApiDescriptor.terms_of_service` / `tosUris`, `termsOfService`                                                            |
+| A recommended company logo, and a placeholder without one (3.1, guides)     | `CompanyConfig.logo_uri`, `Organization.monogram` / `logoUri`, `organizationMonogram`                                                               |
+
+The conformance suite also carries upstream's company-kit fixes of `d607f4e`
+where they apply to it: an assertion probe answered `invalid_grant` at a company
+with `auth.disabled` is inconclusive, and the probes send DPoP proofs, with one
+retry on a nonce. Datalayer's own services use the pre-release the same way:
+each draft addition is a setting of its own, off unless turned on, and they
+still announce 1.0 to every peer. When upstream publishes 1.1, the stable line
+takes it, at the version upstream gives it.
+
 ## What is not implemented yet
 
 Every flow of versions 1.0 and 0.4 and Operations version 3 is implemented in both SDKs and
@@ -218,8 +255,46 @@ close, browser sessions, feedback, and Operations. What remains:
 - in Node, socket pinning for metadata fetches (an egress proxy closes the
   DNS-rebinding interval meanwhile).
 
+Of upstream's draft 1.1, through `d607f4e`, and its kit, nothing protocol-level
+is left out. What stays open, and why:
+
+- what a company does with an operation already performing at sign-out: upstream
+  leaves it unspecified (its issue #84), so the reference companies let it
+  finish, and the SDKs follow upstream once it decides;
+- what the host owns rather than the SDK: when to ask the user before calling an
+  API or starting a conversation (the SDK gives the terms to link), which
+  versions each of an agent's installs runs (the SDK lists only what it
+  implements), and the format and size of a company's logo (the SDK checks that
+  it is an HTTPS URL);
+- upstream kit fixes with nothing to change here: a Session for another User is
+  already signed with that User's own delegated key, and the suite reads no
+  OpenAPI description by size;
+- in Datalayer's services, listed tasks in feedback: they go only between two
+  sides that name 1.1, and Datalayer announces 1.0 until upstream publishes 1.1.
+
 Each open or partial requirement is listed with its reason in
 [Protocol coverage](https://personal-agent-protocol.datalayer.tech/protocol/coverage/).
+
+### Taking over the next upstream changes
+
+1. Compare upstream's `content/versions/versions.json` with what this SDK
+   implements: a version with a `published` date is final (its pages' hashes
+   freeze it), one without is a draft.
+1. Read every upstream commit since the one the pre-release is synced to
+   (`git log d607f4e..` in upstream, then `git show` each), the spec, the
+   guides, the changelog and `kit/company`, and decide for each what it changes
+   on the wire, in validation or in the conformance suite.
+1. Port each change to both SDKs, behind its own opt-in while 1.1 is a draft,
+   with tests in both languages, the requirement ledger
+   (`protocol/requirements.yaml`), the shared fixtures, and the conformance
+   cases. Name the upstream commits taken over in `CHANGELOG.md`,
+   `protocol/UPSTREAM.md` and `DRAFT_PROTOCOL_REVISION`.
+1. Release: a draft's changes as the next pre-release (`1.1.0aN`, npm
+   `1.1.0-alpha.N`); a published version on the stable line, as upstream numbers
+   it. See [RELEASE.md](RELEASE.md).
+1. Move Datalayer's consumers (Agent Runtimes, and the services that serve
+   companies and personal agents) to the new release, each new addition behind a
+   setting of its own until the version that defines it is published.
 
 ## Conformance and independent testing
 

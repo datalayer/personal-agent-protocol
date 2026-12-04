@@ -129,7 +129,15 @@ To retire a version, name it in `deprecated_versions` (`deprecatedVersions`) wit
 when it was deprecated and when it goes away: responses to requests in that
 version then carry `Deprecation` (RFC 9745) and `Sunset` (RFC 8594). Remove it from
 `protocol_versions` afterwards; a personal agent with a cached document gets
-`version_unsupported`, reads `poppy.json` again and moves. A company that serves
+`version_unsupported`, reads `poppy.json` again and moves. Before you retire one,
+draft 1.1 (the 1.1.0a pre-releases) has you read the client metadata of each
+personal agent you accept without a cached copy, and check that its `poppy` list
+has a version you will keep serving (§4.1):
+`AgentIdentityClient.fetch_metadata(client_id, fresh=True)`
+(`fetchMetadata(clientId, { fresh: true })`), then
+`metadata.poppy.keeps_any(("1.1",))` (`keepsAnyVersion(metadata.poppy, ["1.1"])`).
+An agent that lists no `poppy` says nothing: the `Poppy-Version` your endpoints
+receive shows what it uses now. A company that serves
 one version checks `Poppy-Version` where it verifies the Session header, and that
 is all. Conversations can outlast a version: the reference company records the
 protocol and extension versions each conversation started in, carries it over to
@@ -576,7 +584,20 @@ description (`scope_descriptions`) is most useful when it says what the scope
 unlocks, which tasks need it, and whether a task can be done without it, such as
 "See your orders, returns, and bookings. Needed to track an order or find one to
 change", or "Personalized search results. Not needed to search the catalog"
-(§4.7; upstream guides, *Describing scopes*).
+(§4.7; upstream guides, *Describing scopes*). Name in it the tasks the agent
+handles there, such as order status, returns, sizing and store policy: personal
+agents choose between your entries and your APIs from these descriptions.
+
+`logo_uri` (`logoUri`) is published as `organization.logo_uri`, an HTTPS URL, which
+draft 1.1 recommends every company list: a square PNG or JPEG of at least
+512 x 512 pixels. `tos_uris` (`tosUris`), from draft 1.1 (the 1.1.0a
+pre-releases), links the terms of service of each interface: keyed `agent` (the
+`poppy` conversation protocol), `openapi` or `mcp`, each an HTTPS URL published
+as that entry's `tos_uri` in every document from 1.0 (a 1.0 personal agent ignores
+the field) and in none at 0.4. Give the same URL as your OpenAPI description's
+`info.termsOfService` or the service's `resource_tos_uri`, when it has one; a
+personal agent uses `tos_uri` when they differ. Linking it informs the user: if
+you need their acceptance, get it at sign-in or in an operation's `terms`.
 
 `test_guide_security.py` and `guide-security.test.mjs` test each case.
 

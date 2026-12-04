@@ -60,6 +60,11 @@ import {
   verifyOperatorSignature,
   operatorSignatureBase,
   signOperatorRequest,
+  termsOfService,
+  organizationMonogram,
+  parseClientMetadata,
+  clientImplements,
+  clientImplementsExtension,
 } from "../../lib/index.js";
 import { NodeUrlSafetyPolicy } from "../../lib/server.js";
 import { agentIdentity } from "./support/world.mjs";
@@ -136,6 +141,24 @@ const CHECKS = {
     if ("browsing_disabled" in expect) assert.equal(browsingDisabled(document), expect.browsing_disabled);
     if ("browser_sign_in_unscoped" in expect) assert.equal(browserSignInUnscoped(document), expect.browser_sign_in_unscoped);
     if ("browser_sign_in_scopes" in expect) assert.deepEqual([...browserSignInScopes(document)], expect.browser_sign_in_scopes);
+    if ("agent_terms" in expect) assert.deepEqual(document.agent.protocols.map((item) => item.tos_uri ?? null), expect.agent_terms);
+    if ("api_terms" in expect) assert.deepEqual(document.apis.map((api) => termsOfService(api) ?? null), expect.api_terms);
+    if ("monogram" in expect) assert.equal(organizationMonogram(document.organization), expect.monogram);
+  },
+
+  client_metadata(given, expect) {
+    if (!expect.valid) {
+      assert.throws(() => parseClientMetadata(given));
+      return;
+    }
+    const metadata = parseClientMetadata(given);
+    assert.ok(metadata.poppy);
+    for (const [version, implemented] of Object.entries(expect.implements ?? {})) {
+      assert.equal(clientImplements(metadata.poppy, version), implemented, version);
+    }
+    for (const [name, version] of Object.entries(expect.extensions ?? {})) {
+      assert.ok(clientImplementsExtension(metadata.poppy, name, version));
+    }
   },
 
   extension_negotiation(given, expect) {

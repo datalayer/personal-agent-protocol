@@ -100,7 +100,7 @@ jobs:
           git clone --quiet --depth 1 --branch "v$version" --filter=blob:none --sparse \
             https://github.com/datalayer/agent-runtimes.git agent-runtimes
           git -C agent-runtimes sparse-checkout set examples/personal-agent-protocol scripts
-          python agent-runtimes/scripts/validate_pap_examples.py
+          python agent-runtimes/scripts/validate_poppy_examples.py
       - name: Install this SDK with Agent Runtimes at the ref that adopts it
         if: env.AGENT_RUNTIMES_REF != ''
         # Editable: a wheel of Agent Runtimes needs its built frontend, which a git
@@ -116,4 +116,4 @@ jobs:
         run: |
           set -euo pipefail
           python -c "from importlib.metadata import version; print('personal-agent-protocol', version('personal-agent-protocol'))"
-          python "$RUNNER_TEMP/agent-runtimes/scripts/validate_pap_examples.py"
+          python "$RUNNER_TEMP/agent-runtimes/scripts/validate_poppy_examples.py"

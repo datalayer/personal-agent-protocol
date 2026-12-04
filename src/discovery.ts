@@ -25,6 +25,7 @@ import {
   urlDomain,
   type DiscoveredCompany,
   type DiscoveryDocument,
+  type ApiDescriptor,
   type SkillEntry,
   type ProtectedResourceMetadata,
 } from "./models.js";
@@ -47,6 +48,11 @@ export interface DiscoveryOptions {
   readonly maxResponseBytes?: number;
   /** The most a skill's artifact may weigh (`fetchSkill`, §9.4; default 4 MiB). */
   readonly maxSkillBytes?: number;
+  /**
+   * The most an OpenAPI description may weigh (`fetchApiDescription`; default 10 MiB, the limit
+   * upstream's company kit reads one at).
+   */
+  readonly maxApiDescriptionBytes?: number;
   /** Total time for each metadata fetch, however slowly the server sends (default 5000). */
   readonly timeoutMs?: number;
   /** Cache-Control bounds for discovery and OAuth metadata (default: a minute to a day). */
@@ -120,6 +126,7 @@ interface ReadOptions {
   readonly maxRedirects: number;
   readonly maxResponseBytes: number;
   readonly maxSkillBytes: number;
+  readonly maxApiDescriptionBytes: number;
   readonly timeoutMs: number;
   readonly cache: MetadataCache;
   readonly signal: AbortSignal | undefined;
@@ -261,6 +268,41 @@ export async function fetchSkill(skill: SkillEntry, options: DiscoveryOptions = 
   return bytes;
 }
 
+/** The most an OpenAPI description may weigh by default: 10 MiB, as upstream's company kit. */
+export const API_DESCRIPTION_BYTES = 10 * 1024 * 1024;
+
+/**
+ * The OpenAPI description an `apis` entry of type `openapi` names (section 7), as a JSON object:
+ * fetched as other public metadata is, through the URL safety policy, redirects included, with no
+ * credential and no Session header, at most `maxApiDescriptionBytes` (10 MiB by default). A
+ * longer one is `response_too_large`, a body that is no JSON object `invalid_api_description`.
+ * The description is Company content (§10.1).
+ */
+export async function fetchApiDescription(
+  api: ApiDescriptor,
+  options: DiscoveryOptions = {},
+): Promise<Record<string, unknown>> {
+  if (api.type !== "openapi") {
+    throw new DiscoveryError("invalid_api_description", "Only an openapi entry has a description");
+  }
+  const { read } = readOptions(options);
+  if (!(read.maxApiDescriptionBytes > 0)) throw new RangeError("maxApiDescriptionBytes must be positive");
+  const { bytes } = await fetchBytes(new URL(api.url), read, {
+    accept: "application/json",
+    maxBytes: read.maxApiDescriptionBytes,
+  });
+  let description: unknown;
+  try {
+    description = parseJsonStrict(new TextDecoder().decode(bytes));
+  } catch (cause) {
+    throw new DiscoveryError("invalid_api_description", "The API description is not JSON", { cause });
+  }
+  if (description === null || typeof description !== "object" || Array.isArray(description)) {
+    throw new DiscoveryError("invalid_api_description", "The API description is not an object");
+  }
+  return description as Record<string, unknown>;
+}
+
 export function discoverCompany(
   domain: string,
   options: DiscoveryOptions = {},
@@ -294,6 +336,7 @@ function readOptions(options: DiscoveryOptions): { reactor: ReactorPlatformView;
     maxRedirects: options.maxRedirects ?? 3,
     maxResponseBytes: options.maxResponseBytes ?? 100 * 1024,
     maxSkillBytes: options.maxSkillBytes ?? 4 * 1024 * 1024,
+    maxApiDescriptionBytes: options.maxApiDescriptionBytes ?? API_DESCRIPTION_BYTES,
     timeoutMs,
     cache: new MetadataCache(reactor, options.cacheBounds),
     signal: options.signal,

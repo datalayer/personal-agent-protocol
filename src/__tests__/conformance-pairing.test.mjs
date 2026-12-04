@@ -115,10 +115,14 @@ test("the conformance cases at 0.4 as published: TypeScript agent ↔ TypeScript
   const failed = Object.fromEntries(report.cases.filter((item) => item.outcome === "failed").map((item) => [item.id, item.message]));
   assert.deepEqual(failed, {});
   assert.equal(report.profile, "0.4");
-  // What only 1.0 or 1.1 defines has nothing to check at 0.4.
+  // What only 1.0 or 1.1 defines has nothing to check at 0.4: a 0.4 document links no terms.
   const skipped = report.cases.filter((item) => item.outcome === "skipped").map((item) => item.id);
-  assert.deepEqual(skipped.sort(), ["protocol.agent-protocols-described", "protocol.listed-tasks-not-at-10"]);
-  assert.deepEqual(report.summary, { passed: report.cases.length - 2, failed: 0, skipped: 2 });
+  assert.deepEqual(skipped.sort(), [
+    "protocol.agent-protocols-described",
+    "protocol.listed-tasks-not-at-10",
+    "protocol.terms-of-service",
+  ]);
+  assert.deepEqual(report.summary, { passed: report.cases.length - 3, failed: 0, skipped: 3 });
 });
 
 test("the conformance cases at draft 1.1: TypeScript agent ↔ TypeScript company over TLS", async () => {

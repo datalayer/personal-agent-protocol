@@ -89,7 +89,7 @@ def test_10_is_the_default_and_04_and_the_draft_are_available() -> None:
         "1.1",
     )
     assert DEFAULT_PROTOCOL_VERSION == PUBLISHED_PROTOCOL_VERSION
-    assert (PUBLISHED_PROTOCOL_REVISION, DRAFT_PROTOCOL_REVISION) == ("2026-11-14", "2026-11-18")
+    assert (PUBLISHED_PROTOCOL_REVISION, DRAFT_PROTOCOL_REVISION) == ("2026-11-14", "2026-12-04")
     assert SUPPORTED_PROTOCOL_VERSIONS == {"1.0"}
     assert AVAILABLE_PROTOCOL_VERSIONS == {"0.4", "1.0", "1.1"}
     assert implemented_protocol_versions() == {"1.0"}

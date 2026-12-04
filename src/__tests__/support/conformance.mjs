@@ -79,11 +79,14 @@ import {
   versionDefines,
   LISTED_TASK_ID,
   LISTED_TASKS_SINCE,
+  LOGO_RECOMMENDED_SINCE,
   MAX_LISTED_TASKS,
   OFFLINE_ACCESS_SCOPE,
   conversationEndpoint,
   delegationClaims,
   discoverCompany,
+  fetchApiDescription,
+  DiscoveryError,
   implementedProtocolVersions,
   dpopProofClaims,
   TasksClient,
@@ -196,6 +199,44 @@ async function errorOf(response) {
     return undefined;
   }
 }
+
+/**
+ * Why the token endpoint refused a request for its DPoP proof, before the condition under test
+ * was reached; `undefined` when it didn't. The suite signs proofs with ES256 only, and only when
+ * the issuer's metadata lists it, as a Personal Agent does (§4.5).
+ */
+async function dpopRefusal(metadata, response) {
+  const code = await errorOf(response);
+  if (code !== "invalid_dpop_proof" && code !== "use_dpop_nonce") return undefined;
+  const algorithms = metadata.dpop_signing_alg_values_supported ?? [];
+  if (!algorithms.length) {
+    return (
+      `the token endpoint answered ${code}, but the issuer's metadata lists no` +
+      " dpop_signing_alg_values_supported, so no DPoP proof was sent: a Personal Agent" +
+      " sends one only when it is listed (§4.5, RFC 9449 §5.1)"
+    );
+  }
+  if (!algorithms.includes(DPOP_ALGORITHM)) {
+    return (
+      `the token endpoint answered ${code}; the suite signs DPoP proofs with ES256 only,` +
+      ` and the issuer lists ${algorithms.join(", ")}: not a finding against the company`
+    );
+  }
+  return (
+    `the token endpoint refused the suite's ES256 DPoP proof with ${code}, so the` +
+    " condition under test wasn't reached (RFC 9449 §4.3)"
+  );
+}
+
+/**
+ * Why an `invalid_grant` to a refused client assertion decides nothing at a company that sets
+ * `auth.disabled` (§3.2): having never issued a refresh token, it may answer every refresh with
+ * `invalid_grant` without verifying the assertion.
+ */
+export const AUTH_DISABLED_CAUSE =
+  "poppy.json sets auth.disabled, and a company that does and has never issued a refresh" +
+  " token may answer every refresh with invalid_grant without verifying the client" +
+  " assertion (§3.2): invalid_grant doesn't show whether the assertion was checked";
 
 async function expectRefusal(response, status, error, what) {
   check(response.status === status, `${what}: expected HTTP ${status}, got ${response.status}`);
@@ -657,6 +698,31 @@ export class Context {
     });
   }
 
+  /**
+   * A token request that tests a client assertion, sent as a Personal Agent sends one: with an
+   * ES256 DPoP proof when the issuer's metadata lists `dpop_signing_alg_values_supported` with
+   * ES256 (§4.5), and, when the token endpoint answers `use_dpop_nonce`, once more with the nonce
+   * it names (RFC 9449 §8). `form` is called per attempt, so the retry carries a fresh client
+   * assertion: a company that authenticates the client before checking the proof has seen the
+   * first one's `jti`, and would refuse the retry as a replay. The last answer decides the case.
+   */
+  async assertionProbe(form) {
+    const metadata = await this.metadata();
+    const key = (metadata.dpop_signing_alg_values_supported ?? []).includes(DPOP_ALGORITHM)
+      ? await newDpopKey()
+      : undefined;
+    let nonce;
+    for (;;) {
+      const dpop = key === undefined ? undefined : await forgedProof(this, key, "POST", metadata.token_endpoint, { nonce });
+      const response = await this.tokenRequest(await form(), dpop === undefined ? {} : { dpop });
+      const challenged = response.headers.get(DPOP_NONCE_HEADER);
+      if (key === undefined || nonce !== undefined || (await errorOf(response)) !== "use_dpop_nonce" || !challenged) {
+        return response;
+      }
+      nonce = challenged;
+    }
+  }
+
   async clientForm(identity = this.agent.identity) {
     const metadata = await this.metadata();
     const claims = { ...this.claims({ subject: identity.clientId, audience: metadata.issuer }), iss: identity.clientId };
@@ -720,27 +786,44 @@ caseFor(
   // The token endpoint is not the issuer: refused, compared character for character.
   if (mutation.aud === "token_endpoint") audience = metadata.token_endpoint;
   if (mutation.aud_array) audience = [metadata.issuer, "https://other-company.example"];
-  const claims = ctx.claims({ subject: clientId, audience });
   const headers = {};
   let identity;
   if (mutation.signer === "stranger") {
     identity = await strangerOf(ctx.agent.identity);
     if (mutation.embed_jwk) headers.jwk = identity.jwks.keys[0];
   }
-  const clientAssertion = await ctx.assertion(claims, {
-    ...(identity === undefined ? {} : { identity }),
-    algorithm: mutation.alg ?? "ES256",
-    headers,
-  });
-  const response = await ctx.tokenRequest({
-    grant_type: "refresh_token",
-    refresh_token: "rt_conformance_unknown",
-    client_id: clientId,
-    client_assertion_type: CLIENT_ASSERTION,
-    client_assertion: clientAssertion,
-  });
+  const sent = [];
+  // A fresh assertion, with its own jti, for each attempt.
+  const form = async () => {
+    const claims = ctx.claims({ subject: clientId, audience });
+    sent.push(
+      await ctx.assertion(claims, {
+        ...(identity === undefined ? {} : { identity }),
+        algorithm: mutation.alg ?? "ES256",
+        headers,
+      }),
+    );
+    return {
+      grant_type: "refresh_token",
+      refresh_token: "rt_conformance_unknown",
+      client_id: clientId,
+      client_assertion_type: CLIENT_ASSERTION,
+      client_assertion: sent[sent.length - 1],
+    };
+  };
+  const response = await ctx.assertionProbe(form);
+  const refusal = await dpopRefusal(metadata, response);
+  if (refusal !== undefined) throw new SkipCase(refusal);
+  if (
+    fixture.expect.error === "invalid_client" &&
+    (await errorOf(response)) === "invalid_grant" &&
+    signInDisabled((await ctx.company()).document)
+  ) {
+    throw new SkipCase(AUTH_DISABLED_CAUSE);
+  }
   await expectRefusal(response, fixture.expect.status, fixture.expect.error, fixture.id);
-  check(!(await textOf(response)).includes(clientAssertion), "a refusal never echoes the assertion");
+  const text = await textOf(response);
+  check(sent.every((assertion) => !text.includes(assertion)), "a refusal never echoes the assertion");
 });
 
 /** A signature that doesn't verify: another JWT's, one bit changed. */
@@ -2104,6 +2187,56 @@ caseFor("protocol.agent-protocols-described")(async (ctx) => {
       for (const entry of document.agent?.protocols ?? []) {
         check(!("description" in entry), `${version}: nothing 1.0 adds (§3.4)`);
       }
+    }
+  }
+});
+
+caseFor("protocol.organization-logo")(async (ctx) => {
+  // From 1.1 a company SHOULD list organization.logo_uri, an HTTPS URL (§3.1): a recommendation,
+  // so a company that lists none is skipped with the reason, never failed.
+  const { document } = await ctx.company();
+  const logo = document.organization.logo_uri;
+  if (logo === undefined) {
+    if (!versionDefines(document.protocol_version, LOGO_RECOMMENDED_SINCE)) {
+      throw new SkipCase("1.0 doesn't recommend a logo, and the company lists none");
+    }
+    throw new SkipCase(
+      "the company lists no organization.logo_uri, which 1.1 recommends (SHOULD, §3.1):" +
+        " a square PNG or JPEG of at least 512 x 512 pixels, over HTTPS (guides)",
+    );
+  }
+  // Discovery checked it is an HTTPS URL; the document is used with it.
+  check(logo.startsWith("https://"), "the logo is an HTTPS URL");
+});
+
+caseFor("protocol.terms-of-service")(async (ctx) => {
+  // tos_uri on an apis or agent.protocols entry is an HTTPS URL (§3.1, from 1.1), and an OpenAPI
+  // API's SHOULD be the URL its description gives in info.termsOfService, when it gives one: when
+  // they differ, Personal Agents use tos_uri, and the case is skipped with the reason.
+  const { document } = await ctx.company();
+  const entries = [...(document.apis ?? []), ...(document.agent?.protocols ?? [])];
+  const linked = entries.filter((entry) => entry.tos_uri !== undefined);
+  if (!linked.length) throw new SkipCase("the company links no terms of service (tos_uri is optional, §3.1)");
+  for (const entry of linked) check(entry.tos_uri.startsWith("https://"), "every tos_uri is an HTTPS URL");
+  for (const api of document.apis ?? []) {
+    if (api.type !== "openapi" || api.tos_uri === undefined) continue;
+    // As other public metadata: through the URL safety policy, at most 10 MiB, a longer
+    // description inconclusive (upstream's company kit, #100).
+    let description;
+    try {
+      description = await fetchApiDescription(api, { reactor: ctx.agent.reactor });
+    } catch (error) {
+      if (error instanceof DiscoveryError) {
+        throw new SkipCase(`the OpenAPI description could not be read (${error.code})`);
+      }
+      throw error;
+    }
+    const own = description.info?.termsOfService;
+    if (own !== undefined && own !== api.tos_uri) {
+      throw new SkipCase(
+        `the OpenAPI API's tos_uri (${api.tos_uri}) isn't its description's info.termsOfService` +
+          ` (${own}): they SHOULD be the same URL, and Personal Agents use tos_uri (§3.1)`,
+      );
     }
   }
 });

@@ -40,6 +40,7 @@ from ..crypto import (
 )
 from ..errors import BrowserSessionError, DiscoveryError
 from ..extensions import SUPPORTED_EXTENSIONS
+from ..models import client_versions
 from ..operator_signatures import Ed25519OperatorKey, new_operator_key, operator_directory
 from ..reactor import (
     APPROVAL_SURFACES,
@@ -108,8 +109,12 @@ class AgentIdentity:
     name: str
     path: str = "/agent.json"
     #: The extensions the agent implements and declares, per Session, with a company that
-    #: lists them (§3.4); nothing of them is in its client metadata.
+    #: lists them (§3.4); in its client metadata only with `listed_versions`.
     extensions: tuple[str, ...] = ("operations",)
+    #: The protocol versions every install of the agent implements, listed with its
+    #: extensions in `poppy` in its client metadata (§4.1, from 1.1, `client_versions`):
+    #: none by default, and a Company then learns them from its requests' headers only.
+    listed_versions: tuple[str, ...] = ()
     private_key: ec.EllipticCurvePrivateKey = field(
         default_factory=lambda: ec.generate_private_key(ec.SECP256R1())
     )
@@ -128,13 +133,16 @@ class AgentIdentity:
 
     @property
     def metadata(self) -> dict[str, Any]:
-        return {
+        metadata: dict[str, Any] = {
             "client_id": self.client_id,
             "client_name": self.name,
             "jwks_uri": f"https://{self.domain}/jwks.json",
             "redirect_uris": [f"https://{self.domain}/oauth/callback"],
             "token_endpoint_auth_method": "private_key_jwt",
         }
+        if self.listed_versions:
+            metadata["poppy"] = client_versions(self.listed_versions, self.supported_extensions)
+        return metadata
 
     @property
     def supported_extensions(self) -> dict[str, str]:

@@ -57,7 +57,10 @@ Unknown or internal symbols are deliberately excluded.
 - [`build_pap_reactor`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Function. Build a PAP Reactor host with plugins and return any HTTP client it owns.
 - [`CACHES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `CACHES` constant.
 - [`clears_context`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. Whether a message sets a `context` field to `null` to clear it (§8.4): 1.0's, so a
+- [`client_versions`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. The `poppy` member a Personal Agent lists in its client metadata (§4.1, from 1.1),
+- [`CLIENT_VERSIONS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `CLIENT_VERSIONS_SINCE` constant.
 - [`ClientMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. Public `ClientMetadata` class.
+- [`ClientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. `poppy` in a Personal Agent's client metadata document (§4.1, from 1.1): the
 - [`Clock`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. Supply timezone-aware wall-clock time to expiring protocol state.
 - [`CLOCKS`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `CLOCKS` constant.
 - [`content_digest`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operator_signatures.py) — Function. The `Content-Digest` of a request body (RFC 9530 §2): its SHA-256, as a Dictionary
@@ -134,6 +137,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`Link`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. A web page a Company message refers to (Links 3): its HTTPS `url`, and its `title`
 - [`LinksContent`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. The Links extension's content of a Company message, `extensions.links` (Links 3).
 - [`ListedTask`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. A task the Company already knows can't be done, listed in `feedback.tasks` with an
+- [`LOGO_RECOMMENDED_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `LOGO_RECOMMENDED_SINCE` constant.
 - [`may_replace_unused`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/user_ids.py) — Function. Whether a Personal Agent may replace an ID on its own (§5.1): 28 days have passed
 - [`MEDIATED_EXTENSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/mediated.py) — Constant. Public `MEDIATED_EXTENSION` constant.
 - [`MEDIATED_GRANT`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/mediated.py) — Constant. Public `MEDIATED_GRANT` constant.
@@ -275,6 +279,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`TOKEN_STORES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `TOKEN_STORES` constant.
 - [`TokenResponse`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/sessions.py) — Class. A token endpoint's answer, as on the wire (§4.7): plain OAuth.
 - [`TokenStore`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. Keep credentials behind opaque references and explicit deletion.
+- [`TOS_URI_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `TOS_URI_SINCE` constant.
 - [`TransportError`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/errors.py) — Class. An authenticated PAP resource request failed safely.
 - [`UCP_AGENT_HEADER`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/ucp.py) — Constant. Public `UCP_AGENT_HEADER` constant.
 - [`ucp_agent_header`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/ucp.py) — Function. The `UCP-Agent` value naming the platform profile, an RFC 9651 Dictionary.

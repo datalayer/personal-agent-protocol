@@ -512,6 +512,20 @@ def _check_feedback_tasks(config: CompanyConfig) -> None:
         )
 
 
+#: The entries of `poppy.json` a terms of service link is published on (§3.1): the
+#: `poppy` conversation protocol of `agent.protocols`, and the OpenAPI and MCP `apis`.
+TOS_ENTRIES = ("agent", "openapi", "mcp")
+
+
+def _check_tos_uris(tos_uris: Mapping[str, str]) -> None:
+    """`tos_uris` keyed by `agent`, `openapi` or `mcp`, each an HTTPS URL (§3.1)."""
+
+    for entry, url in tos_uris.items():
+        if entry not in TOS_ENTRIES:
+            raise ValueError(f"tos_uris are keyed by {', '.join(TOS_ENTRIES)}")
+        _https_url(url, f"tos_uris[{entry}]")
+
+
 def _check_aliases(domain: str, aliases: tuple[str, ...]) -> None:
     """Each alias a DNS name in small letters, another than `domain`, named once."""
     for alias in aliases:
@@ -636,8 +650,18 @@ class CompanyConfig:
     #: an answer in `feedback_answers`. Sent only to a Personal Agent whose request names
     #: 1.1 or later (§3.4), which reports them by ID (`feedback_task_counts`).
     feedback_tasks: tuple[Mapping[str, str], ...] = ()
-    #: An HTTPS URL of the company's logo, published as `organization.logo_uri` (§3.1).
+    #: An HTTPS URL of the company's logo, published as `organization.logo_uri` (§3.1),
+    #: which a company SHOULD list from 1.1: a square PNG or JPEG of at least 512 x 512
+    #: pixels (guides, *Adopting the protocol*).
     logo_uri: str | None = None
+    #: The terms of service of each interface the company lists (§3.1, from 1.1): the HTTPS
+    #: URL of a human-readable document, keyed by the entry it is published on, `agent`
+    #: (the `poppy` conversation protocol), `openapi` or `mcp`, as `tos_uri`. The same URL
+    #: as the API's own `info.termsOfService` or `resource_tos_uri` when it has one.
+    #: Linking it informs the User and isn't acceptance: get that at sign-in or in an
+    #: operation's `terms`. Published in every document from 1.0, which a 1.0 Personal
+    #: Agent ignores as a field it doesn't recognize (§3.1); none in a 0.4 document.
+    tos_uris: Mapping[str, str] = field(default_factory=dict)
     #: Skills for personal agents acting for the user here (§9.4): each a name, a
     #: description and the text of its `SKILL.md`, served at `/poppy/skills/{name}/SKILL.md`
     #: and listed in the document's `skill_index` with its SHA-256 digest.
@@ -788,6 +812,9 @@ class CompanyConfig:
         if any(version not in self.protocol_versions for version in self.deprecated_versions):
             raise ValueError("deprecated_versions are served versions")
         _check_feedback_tasks(self)
+        _check_tos_uris(self.tos_uris)
+        if self.logo_uri is not None:
+            _https_url(self.logo_uri, "logo_uri")
         if self.new_user_ids_per_client is not None and self.new_user_ids_per_client < 1:
             raise ValueError("new_user_ids_per_client is at least 1, or None for no limit")
         _check_positive(
@@ -1917,6 +1944,11 @@ class CompanyService:
             # 1.0 requires it (§3.1, §8.1); 0.4 doesn't define it, so its document leaves it
             # out: each side sends only what the other's version defines (§3.4).
             poppy["description"] = config.agent_description
+        # Terms of service on each entry (§3.1, from 1.1): a field a 1.0 Personal Agent
+        # ignores, so in every document from 1.0; 0.4 doesn't take unknown fields so lightly.
+        terms = config.tos_uris if parse_version(protocol_version)[0] >= 1 else {}
+        if "agent" in terms:
+            poppy["tos_uri"] = terms["agent"]
         document: dict[str, Any] = {
             "protocol_version": protocol_version,
             "organization": {"name": config.name, "domain": organization},
@@ -1950,9 +1982,13 @@ class CompanyService:
             apis.append(
                 {"type": "openapi", "url": config.api_description, "description": api.description}
             )
+            if "openapi" in terms:
+                apis[-1]["tos_uri"] = terms["openapi"]
         mcp = self._mcp()
         if mcp is not None:
             apis.append({"type": "mcp", "url": config.mcp_url, "description": mcp.description})
+            if "mcp" in terms:
+                apis[-1]["tos_uri"] = terms["mcp"]
         if apis:
             document["apis"] = apis
         if config.web:

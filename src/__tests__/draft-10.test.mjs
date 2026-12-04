@@ -84,7 +84,7 @@ const hello = () => ({ id: `req_draft10_${String((requests += 1)).padStart(10, "
 test("1.0 is the default and 0.4 and the draft are available", () => {
   assert.deepEqual([PROTOCOL_PROFILE, PUBLISHED_PROTOCOL_VERSION, DRAFT_PROTOCOL_VERSION], ["0.4", "1.0", "1.1"]);
   assert.equal(DEFAULT_PROTOCOL_VERSION, PUBLISHED_PROTOCOL_VERSION);
-  assert.deepEqual([PUBLISHED_PROTOCOL_REVISION, DRAFT_PROTOCOL_REVISION], ["2026-11-14", "2026-11-18"]);
+  assert.deepEqual([PUBLISHED_PROTOCOL_REVISION, DRAFT_PROTOCOL_REVISION], ["2026-11-14", "2026-12-04"]);
   assert.deepEqual([...SUPPORTED_PROTOCOL_VERSIONS], ["1.0"]);
   assert.deepEqual([...AVAILABLE_PROTOCOL_VERSIONS].sort(), ["0.4", "1.0", "1.1"]);
   assert.deepEqual([...implementedProtocolVersions()], ["1.0"]);

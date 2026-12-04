@@ -323,6 +323,12 @@ export interface AgentProtocol extends UnknownFields {
   readonly endpoint: string;
   readonly description?: string;
   readonly access?: string;
+  /**
+   * The HTTPS URL of the terms of service for talking with this agent (§3.1, §8.1, from 1.1).
+   * It informs the User and isn't their acceptance: an agent that asks the User before starting
+   * a conversation links it, in its own words (guides).
+   */
+  readonly tos_uri?: string;
 }
 
 /**
@@ -340,10 +346,47 @@ export interface AgentDescriptor extends UnknownFields {
   readonly protocols: readonly AgentProtocol[];
 }
 
+/**
+ * An API the Company lists (§3.1, section 7): its `type`, `url`, a `description` that helps the
+ * Personal Agent pick it, and, from 1.1, the HTTPS URL of its terms of service (`tos_uri`). Read
+ * the terms with `termsOfService`.
+ */
 export interface ApiDescriptor extends UnknownFields {
   readonly type: string;
   readonly url: string;
   readonly description: string;
+  readonly tos_uri?: string;
+}
+
+/**
+ * The URL of an API's terms of service (§3.1, from 1.1): the entry's `tos_uri` when it has one,
+ * used over the API's own when they differ; else `info.termsOfService` of its OpenAPI
+ * description (`openapi`), else `resource_tos_uri` of its protected resource metadata (RFC 9728
+ * §2), each only when it is an HTTPS URL. `undefined` when there is none.
+ *
+ * Linking it informs the User and isn't their acceptance: an agent that asks the User before
+ * calling the API links it, in its own words and the User's language, with its domain (guides).
+ */
+export function termsOfService(
+  api: ApiDescriptor,
+  openapi?: Readonly<Record<string, unknown>>,
+  resourceMetadata?: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (api.tos_uri !== undefined) return api.tos_uri;
+  const info = openapi?.info;
+  const candidates = [
+    info !== null && typeof info === "object" ? (info as Record<string, unknown>).termsOfService : undefined,
+    resourceMetadata?.resource_tos_uri,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") continue;
+    try {
+      return httpsUrl(candidate, "terms of service");
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -444,6 +487,18 @@ export const LISTED_TASK_ID = /^[a-z0-9_-]{1,64}$/;
 export const MAX_LISTED_TASKS = 50;
 /** The protocol version that defines `feedback.tasks` and reports by `task_ids` (§9.3). */
 export const LISTED_TASKS_SINCE = "1.1";
+/**
+ * The protocol version that defines `tos_uri` on `apis` and `agent.protocols` entries (§3.1). A
+ * 1.0 Personal Agent ignores it as a field it doesn't recognize (§3.1, §3.4).
+ */
+export const TOS_URI_SINCE = "1.1";
+/** The protocol version from which a Company SHOULD list `organization.logo_uri` (§3.1). */
+export const LOGO_RECOMMENDED_SINCE = "1.1";
+/**
+ * The protocol version that defines `poppy` in a Personal Agent's client metadata (§4.1): the
+ * versions every one of its installs implements. A 1.0 Company ignores the member.
+ */
+export const CLIENT_VERSIONS_SINCE = "1.1";
 
 /**
  * A task the Company already knows can't be done, listed in `feedback.tasks` with an ID to
@@ -748,6 +803,23 @@ export function usableRedirectUris(metadata: PublicClientMetadata): readonly str
   });
 }
 
+/**
+ * `poppy` in a Personal Agent's client metadata document (§4.1, from 1.1): the versions every one
+ * of its installs implements, the same document for every Company.
+ *
+ * `protocol_versions` has one entry per major version, the newest minor version every install
+ * implements (`"1.1"` covers 1.0 and 1.1); `extensions` each extension's major versions, keyed
+ * by name. A Personal Agent MUST NOT list a version any install doesn't implement, so it lists a
+ * version once its last install has it, and takes one off before any install loses it (guides).
+ * Each request still declares its versions in `Poppy-Version` and `Poppy-Extensions` (§3.4). A
+ * Company reads it to decide which versions to build for, and whether retiring one breaks this
+ * agent (`keepsAnyVersion`).
+ */
+export interface ClientVersions extends UnknownFields {
+  readonly protocol_versions: readonly string[];
+  readonly extensions: Readonly<Record<string, readonly string[]>>;
+}
+
 export interface ClientMetadata extends UnknownFields {
   readonly client_id: string;
   readonly client_name: string;
@@ -755,6 +827,116 @@ export interface ClientMetadata extends UnknownFields {
   readonly jwks_uri: string;
   readonly redirect_uris: readonly string[];
   readonly token_endpoint_auth_method: "private_key_jwt";
+  /**
+   * The versions every install of the Personal Agent implements (§4.1, from 1.1), or absent
+   * when it lists none: then only its requests' headers say which it uses.
+   */
+  readonly poppy?: ClientVersions;
+}
+
+/** `poppy` of client metadata, checked (§4.1): `ProtocolValidationError` when it is ill-formed. */
+export function parseClientVersions(value: unknown): ClientVersions {
+  const source = record(value, "poppy");
+  const majors = new Set<number>();
+  const protocolVersions = array(source.protocol_versions ?? [], "poppy.protocol_versions").map(
+    (item) => {
+      if (typeof item !== "string" || !VERSION.test(item)) {
+        throw new ProtocolValidationError("invalid_client_metadata", "poppy.protocol_versions are major.minor");
+      }
+      const [major] = parseVersion(item);
+      if (majors.has(major)) {
+        // One entry per major version, its newest minor (§4.1).
+        throw new ProtocolValidationError(
+          "invalid_client_metadata",
+          "poppy.protocol_versions has one entry per major version",
+        );
+      }
+      majors.add(major);
+      return item;
+    },
+  );
+  const extensionsSource = record(source.extensions ?? {}, "poppy.extensions");
+  const extensions: Record<string, readonly string[]> = {};
+  for (const [name, versions] of Object.entries(extensionsSource)) {
+    if (!name) throw new ProtocolValidationError("invalid_client_metadata", "poppy.extensions are keyed by name");
+    extensions[name] = array(versions, `poppy.extensions.${name}`).map((version) => {
+      if (typeof version !== "string" || !/^(0|[1-9][0-9]*)$/.test(version)) {
+        throw new ProtocolValidationError(
+          "invalid_client_metadata",
+          `poppy.extensions.${name} lists major versions as Strings`,
+        );
+      }
+      return version;
+    });
+  }
+  return { ...source, protocol_versions: protocolVersions, extensions } as ClientVersions;
+}
+
+/**
+ * Whether every install implements protocol `version` (§3.4, §4.1): an entry of the same major
+ * version, at the same minor or a later one.
+ */
+export function clientImplements(versions: ClientVersions, version: string): boolean {
+  const [major, minor] = parseVersion(version);
+  return versions.protocol_versions.some((listed) => {
+    const [listedMajor, listedMinor] = parseVersion(listed);
+    return listedMajor === major && listedMinor >= minor;
+  });
+}
+
+/**
+ * Whether the agent implements one of `serving`, the versions a Company will keep serving: when
+ * it does, retiring the others won't break it (guides, *Serving several versions*). Read it from
+ * a document fetched without a cached copy (`AgentIdentityClient.fetchMetadata(..., { fresh:
+ * true })`).
+ */
+export function keepsAnyVersion(versions: ClientVersions, serving: Iterable<string>): boolean {
+  for (const version of serving) if (clientImplements(versions, version)) return true;
+  return false;
+}
+
+/** Whether every install implements extension `name` at major `version`. */
+export function clientImplementsExtension(versions: ClientVersions, name: string, version: string): boolean {
+  return (versions.extensions[name] ?? []).includes(version);
+}
+
+/**
+ * The `poppy` member a Personal Agent lists in its client metadata (§4.1, from 1.1), from the
+ * protocol versions and the extensions every one of its installs implements: one protocol entry
+ * per major version, its newest minor, and each extension's major versions as Strings.
+ * `RangeError` for a version this SDK doesn't implement.
+ */
+export function clientVersions(
+  protocolVersions: Iterable<string>,
+  extensions: Readonly<Record<string, string | Iterable<string>>> = {},
+): ClientVersions {
+  const newest = new Map<number, readonly [number, number]>();
+  for (const version of implementedProtocolVersions(protocolVersions)) {
+    const parsed = parseVersion(version);
+    const known = newest.get(parsed[0]);
+    if (known === undefined || parsed[1] > known[1]) newest.set(parsed[0], parsed);
+  }
+  const listed: Record<string, unknown> = {
+    protocol_versions: [...newest.values()]
+      .sort((one, other) => one[0] - other[0])
+      .map(([major, minor]) => `${major}.${minor}`),
+  };
+  const names = Object.keys(extensions).sort();
+  if (names.length) {
+    listed.extensions = Object.fromEntries(
+      names.map((name) => {
+        const versions = extensions[name] as string | Iterable<string>;
+        return [
+          name,
+          typeof versions === "string"
+            ? [versions]
+            : [...new Set(versions)].sort((one, other) => Number(one) - Number(other)),
+        ];
+      }),
+    );
+  }
+  const checked = parseClientVersions(listed);
+  return names.length ? checked : { protocol_versions: checked.protocol_versions } as ClientVersions;
 }
 
 export interface JsonWebKey extends UnknownFields {
@@ -1193,6 +1375,22 @@ export function organizationLabel(organization: Organization): string {
   const name = organization.name.trim();
   if (name.toLowerCase().replace(/\.$/, "") === organization.domain) return organization.domain;
   return `${name} (${organization.domain})`;
+}
+
+/**
+ * A placeholder to draw where the logo would be (guides, *Finding a company*, from 1.1): when
+ * the Company lists no `logo_uri`, or it doesn't load, show the name and domain without a logo,
+ * or with this, the first letters of the name's first two words, `MO` for *Manzanita
+ * Outfitters*; the domain's first letter when the name has no letter or digit.
+ */
+export function organizationMonogram(organization: Organization): string {
+  const words = organization.name.split(/[^\p{L}\p{N}\p{M}_]+/u).filter((word) => word);
+  const letters = words
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "")
+    .join("")
+    .toUpperCase();
+  return letters || (Array.from(organization.domain)[0] ?? "").toUpperCase();
 }
 
 /** The Company's OAuth issuer, as found from its domain (§3.2). */
@@ -1660,6 +1858,9 @@ export function parseDiscoveryDocument(
       type: string(api.type, `apis[${index}].type`),
       url: httpsUrl(api.url, `apis[${index}].url`),
       description: string(api.description, `apis[${index}].description`),
+      ...(api.tos_uri === undefined || api.tos_uri === null
+        ? {}
+        : { tos_uri: httpsUrl(api.tos_uri, `apis[${index}].tos_uri`) }),
     } as ApiDescriptor;
   });
 
@@ -1687,6 +1888,9 @@ export function parseDiscoveryDocument(
         type: string(protocol.type, `agent.protocols[${index}].type`),
         endpoint: httpsUrl(protocol.endpoint, `agent.protocols[${index}].endpoint`),
         ...(description === undefined ? {} : { description }),
+        ...(protocol.tos_uri === undefined || protocol.tos_uri === null
+          ? {}
+          : { tos_uri: httpsUrl(protocol.tos_uri, `agent.protocols[${index}].tos_uri`) }),
       } as AgentProtocol;
     });
     if (protocols.length === 0) {
@@ -1923,6 +2127,9 @@ export function parseClientMetadata(value: unknown): ClientMetadata {
     jwks_uri: jwksUri,
     redirect_uris: redirectUris,
     token_endpoint_auth_method: authMethod,
+    ...(source.poppy === undefined || source.poppy === null
+      ? {}
+      : { poppy: parseClientVersions(source.poppy) }),
   } as ClientMetadata;
 }
 

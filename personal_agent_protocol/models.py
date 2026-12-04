@@ -439,6 +439,18 @@ class Organization(ProtocolModel):
         return None if value is None else _https_url(value, "organization.logo_uri")
 
     @property
+    def monogram(self) -> str:
+        """A placeholder to draw where the logo would be (guides, *Finding a company*, from
+        1.1): when the Company lists no `logo_uri`, or it doesn't load, show the name and
+        domain without a logo, or with this, the first letters of the name's first two
+        words, `MO` for *Manzanita Outfitters*; the domain's first letter when the name has
+        no letter or digit."""
+
+        words = [word for word in re.split(r"[^\w]+", self.name) if word]
+        letters = "".join(word[0] for word in words[:2]).upper()
+        return letters or self.domain[:1].upper()
+
+    @property
     def label(self) -> str:
         """The name with the domain beside it, `Manzanita (manzanita.example)`: the name is
         unconfirmed, the domain is the Company (§10.3; guides, *Finding a company*). Only the
@@ -590,6 +602,10 @@ class AgentProtocol(ProtocolModel):
     endpoint: str
     description: str | None = Field(default=None, min_length=1)
     access: str | None = None
+    #: The HTTPS URL of the terms of service for talking with this agent (§3.1, §8.1, from
+    #: 1.1). It informs the User and isn't their acceptance: an agent that asks the User
+    #: before starting a conversation links it, in its own words (guides).
+    tos_uri: str | None = None
 
     @property
     def account_access(self) -> Literal["session", "signed_in"]:
@@ -607,20 +623,67 @@ class AgentProtocol(ProtocolModel):
     def validate_endpoint(cls, value: str) -> str:
         return _https_url(value, "endpoint")
 
+    @field_validator("tos_uri")
+    @classmethod
+    def validate_tos_uri(cls, value: str | None) -> str | None:
+        return None if value is None else _https_url(value, "agent.protocols tos_uri")
+
 
 class AgentDescriptor(ProtocolModel):
     protocols: list[AgentProtocol] = Field(min_length=1)
 
 
 class ApiDescriptor(ProtocolModel):
+    """An API the Company lists (§3.1, section 7): its `type`, `url`, a `description` that
+    helps the Personal Agent pick it, and, from 1.1, the HTTPS URL of its terms of service
+    (`tos_uri`). Read the terms with `terms_of_service`."""
+
     type: str = Field(min_length=1)
     url: str
     description: str = Field(min_length=1)
+    tos_uri: str | None = None
 
     @field_validator("url")
     @classmethod
     def validate_url(cls, value: str) -> str:
         return _https_url(value, "API url")
+
+    @field_validator("tos_uri")
+    @classmethod
+    def validate_tos_uri(cls, value: str | None) -> str | None:
+        return None if value is None else _https_url(value, "apis tos_uri")
+
+    def terms_of_service(
+        self,
+        openapi: Mapping[str, Any] | None = None,
+        resource_metadata: Mapping[str, Any] | ProtectedResourceMetadata | None = None,
+    ) -> str | None:
+        """The URL of this API's terms of service (§3.1, from 1.1): `tos_uri` when the entry
+        has one, used over the API's own when they differ; else `info.termsOfService` of its
+        OpenAPI description (`openapi`), else `resource_tos_uri` of its protected resource
+        metadata (RFC 9728 §2), each only when it is an HTTPS URL. `None` when there is none.
+
+        Linking it informs the User and isn't their acceptance: an agent that asks the User
+        before calling the API links it, in its own words and the User's language, with its
+        domain (guides)."""
+
+        if self.tos_uri is not None:
+            return self.tos_uri
+        info = (openapi or {}).get("info")
+        candidates: list[object] = [
+            info.get("termsOfService") if isinstance(info, Mapping) else None
+        ]
+        if isinstance(resource_metadata, ProtectedResourceMetadata):
+            candidates.append(getattr(resource_metadata, "resource_tos_uri", None))
+        elif isinstance(resource_metadata, Mapping):
+            candidates.append(resource_metadata.get("resource_tos_uri"))
+        for candidate in candidates:
+            if isinstance(candidate, str):
+                try:
+                    return _https_url(candidate, "terms of service")
+                except ValueError:
+                    continue
+        return None
 
 
 class WebDescriptor(ProtocolModel):
@@ -655,6 +718,14 @@ LISTED_TASK_ID = re.compile(r"^[a-z0-9_-]{1,64}$")
 MAX_LISTED_TASKS = 50
 #: The protocol version that defines `feedback.tasks` and reports by `task_ids` (§9.3).
 LISTED_TASKS_SINCE = "1.1"
+#: The protocol version that defines `tos_uri` on `apis` and `agent.protocols` entries
+#: (§3.1). A 1.0 Personal Agent ignores it as a field it doesn't recognize (§3.1, §3.4).
+TOS_URI_SINCE = "1.1"
+#: The protocol version from which a Company SHOULD list `organization.logo_uri` (§3.1).
+LOGO_RECOMMENDED_SINCE = "1.1"
+#: The protocol version that defines `poppy` in a Personal Agent's client metadata (§4.1):
+#: the versions every one of its installs implements. A 1.0 Company ignores the member.
+CLIENT_VERSIONS_SINCE = "1.1"
 
 
 class ListedTask(ProtocolModel):
@@ -1046,6 +1117,94 @@ def protected_resource_metadata_url(url: str) -> str:
     return f"https://{parsed.netloc}/.well-known/oauth-protected-resource{path}"
 
 
+class ClientVersions(ProtocolModel):
+    """`poppy` in a Personal Agent's client metadata document (§4.1, from 1.1): the
+    versions every one of its installs implements, the same document for every Company.
+
+    `protocol_versions` has one entry per major version, the newest minor version every
+    install implements (`"1.1"` covers 1.0 and 1.1); `extensions` each extension's major
+    versions, keyed by name. A Personal Agent MUST NOT list a version any install doesn't
+    implement, so it lists a version once its last install has it, and takes one off before
+    any install loses it (guides). Each request still declares its versions in
+    `Poppy-Version` and `Poppy-Extensions` (§3.4). A Company reads it to decide which
+    versions to build for, and whether retiring one breaks this agent (`keeps_any`)."""
+
+    protocol_versions: list[str] = Field(default_factory=list)
+    extensions: dict[str, list[str]] = Field(default_factory=dict)
+
+    @field_validator("protocol_versions")
+    @classmethod
+    def validate_protocol_versions(cls, value: list[str]) -> list[str]:
+        majors: set[int] = set()
+        for version in value:
+            if not _VERSION.fullmatch(version):
+                raise ValueError("poppy.protocol_versions are major.minor")
+            major = parse_version(version)[0]
+            if major in majors:
+                # One entry per major version, its newest minor (§4.1).
+                raise ValueError("poppy.protocol_versions has one entry per major version")
+            majors.add(major)
+        return value
+
+    @field_validator("extensions")
+    @classmethod
+    def validate_extensions(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        for name, versions in value.items():
+            if not name:
+                raise ValueError("poppy.extensions are keyed by name")
+            for version in versions:
+                if not _EXTENSION_VERSION.fullmatch(version):
+                    raise ValueError(f"poppy.extensions.{name} lists major versions as Strings")
+        return value
+
+    def implements(self, version: str) -> bool:
+        """Whether every install implements protocol `version` (§3.4, §4.1): an entry of
+        the same major version, at the same minor or a later one."""
+
+        wanted = parse_version(version)
+        return any(
+            parse_version(listed)[0] == wanted[0] and parse_version(listed)[1] >= wanted[1]
+            for listed in self.protocol_versions
+        )
+
+    def keeps_any(self, versions: Iterable[str]) -> bool:
+        """Whether this agent implements one of `versions`, the ones a Company will keep
+        serving: when it does, retiring the others won't break it (guides, *Serving
+        several versions*). Read it from a document fetched without a cached copy
+        (`AgentIdentityClient.fetch_metadata(..., fresh=True)`)."""
+
+        return any(self.implements(version) for version in versions)
+
+    def implements_extension(self, name: str, version: str) -> bool:
+        """Whether every install implements extension `name` at major `version`."""
+
+        return version in self.extensions.get(name, [])
+
+
+def client_versions(
+    protocol_versions: Iterable[str], extensions: Mapping[str, str | Iterable[str]] | None = None
+) -> dict[str, Any]:
+    """The `poppy` member a Personal Agent lists in its client metadata (§4.1, from 1.1),
+    from the protocol versions and the extensions every one of its installs implements:
+    one protocol entry per major version, its newest minor, and each extension's major
+    versions as Strings. `ValueError` for a version this SDK doesn't implement."""
+
+    newest: dict[int, tuple[int, int]] = {}
+    for version in implemented_protocol_versions(protocol_versions):
+        parsed = parse_version(version)
+        if parsed > newest.get(parsed[0], (-1, -1)):
+            newest[parsed[0]] = parsed
+    listed: dict[str, Any] = {
+        "protocol_versions": [f"{major}.{minor}" for major, minor in sorted(newest.values())]
+    }
+    if extensions:
+        listed["extensions"] = {
+            name: [versions] if isinstance(versions, str) else sorted(set(versions), key=int)
+            for name, versions in sorted(extensions.items())
+        }
+    return ClientVersions.model_validate(listed).model_dump(exclude_defaults=True)
+
+
 class ClientMetadata(ProtocolModel):
     client_id: str
     client_name: str = Field(min_length=1)
@@ -1053,6 +1212,9 @@ class ClientMetadata(ProtocolModel):
     jwks_uri: str
     redirect_uris: list[str] = Field(default_factory=list)
     token_endpoint_auth_method: Literal["private_key_jwt"] = "private_key_jwt"
+    #: The versions every install of the Personal Agent implements (§4.1, from 1.1), or
+    #: `None` when it lists none: then only its requests' headers say which it uses.
+    poppy: ClientVersions | None = None
 
     @field_validator("client_id", "logo_uri", "jwks_uri")
     @classmethod

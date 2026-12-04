@@ -73,6 +73,15 @@ export interface IdentityRequestOptions {
   readonly signal?: AbortSignal;
 }
 
+export interface MetadataRequestOptions extends IdentityRequestOptions {
+  /**
+   * Fetch the document again rather than use a cached copy, and cache what is fetched: before a
+   * company retires a protocol version, it reads each agent's `poppy` list (§4.1, from 1.1) from
+   * a fresh copy (guides, *Serving several versions*).
+   */
+  readonly fresh?: boolean;
+}
+
 export interface JwksRequestOptions extends IdentityRequestOptions {
   /** The key an assertion names: fetch the set again when the cached one lacks it. */
   readonly kid?: string;
@@ -143,7 +152,7 @@ export class AgentIdentityClient {
   }
 
   /** The document at a `client_id`, cached, and the URL it was fetched at. */
-  async #clientDocument(clientId: string, options: IdentityRequestOptions): Promise<readonly [URL, unknown]> {
+  async #clientDocument(clientId: string, options: MetadataRequestOptions): Promise<readonly [URL, unknown]> {
     const requested = this.#clientIdUrl(clientId);
     const now = this.#cache.now().getTime();
     const remembered = this.#unfetchable.get(requested.toString());
@@ -155,6 +164,7 @@ export class AgentIdentityClient {
         0,
         undefined,
         options.signal,
+        options.fresh === true,
       );
       return [requested, value];
     } catch (error) {
@@ -168,7 +178,7 @@ export class AgentIdentityClient {
 
   async fetchMetadata(
     clientId: string,
-    options: IdentityRequestOptions = {},
+    options: MetadataRequestOptions = {},
   ): Promise<ClientMetadata> {
     const [requested, value] = await this.#clientDocument(clientId, options);
     let metadata: ClientMetadata;
@@ -270,8 +280,9 @@ export class AgentIdentityClient {
     maxRedirects: number,
     requiredHost: string | undefined,
     signal: AbortSignal | undefined,
+    fresh = false,
   ): Promise<unknown> {
-    const cached = await this.#cache.get(key);
+    const cached = fresh ? undefined : await this.#cache.get(key);
     if (cached !== undefined) return cached.value;
     const fetched = await this.#readJson(url, maxRedirects, requiredHost, signal);
     await this.#cache.put(key, fetched.value, fetched.finalUrl, fetched.headers);

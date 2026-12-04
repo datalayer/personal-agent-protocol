@@ -403,8 +403,22 @@ export interface CompanyConfigOptions {
    * (`feedbackTaskCounts`).
    */
   readonly feedbackTasks?: readonly Readonly<Record<string, string>>[];
-  /** An HTTPS URL of the company's logo, published as `organization.logo_uri` (§3.1). */
+  /**
+   * An HTTPS URL of the company's logo, published as `organization.logo_uri` (§3.1), which a
+   * company SHOULD list from 1.1: a square PNG or JPEG of at least 512 x 512 pixels (guides,
+   * *Adopting the protocol*).
+   */
   readonly logoUri?: string;
+  /**
+   * The terms of service of each interface the company lists (§3.1, from 1.1): the HTTPS URL of a
+   * human-readable document, keyed by the entry it is published on, `agent` (the `poppy`
+   * conversation protocol), `openapi` or `mcp`, as `tos_uri`. The same URL as the API's own
+   * `info.termsOfService` or `resource_tos_uri` when it has one. Linking it informs the User and
+   * isn't acceptance: get that at sign-in or in an operation's `terms`. Published in every
+   * document from 1.0, which a 1.0 Personal Agent ignores as a field it doesn't recognize (§3.1);
+   * none in a 0.4 document.
+   */
+  readonly tosUris?: Readonly<Partial<Record<TosEntry, string>>>;
   /**
    * The protocol versions the company serves (§3.4), the first the one it prefers:
    * `poppy.json` is that version's document, and each other version's document is served at
@@ -644,6 +658,7 @@ export class CompanyConfig {
   readonly scopeHints: Readonly<Record<string, readonly [string, boolean]>>;
   readonly excludedTasks: readonly Readonly<Record<string, unknown>>[];
   readonly logoUri: string | undefined;
+  readonly tosUris: Readonly<Partial<Record<TosEntry, string>>>;
   readonly protocolVersions: readonly string[];
   readonly deprecatedVersions: Readonly<Record<string, readonly [since: string, until: string]>>;
   readonly conversationCarryOver: boolean;
@@ -733,6 +748,24 @@ export class CompanyConfig {
     this.scopeHints = { ...(options.scopeHints ?? {}) };
     this.excludedTasks = [...(options.excludedTasks ?? [])];
     this.logoUri = options.logoUri;
+    if (this.logoUri !== undefined) {
+      try {
+        httpsUrl(this.logoUri, "logoUri");
+      } catch (cause) {
+        throw new RangeError("logoUri must be an HTTPS URL without user information", { cause });
+      }
+    }
+    this.tosUris = { ...(options.tosUris ?? {}) };
+    for (const [entry, url] of Object.entries(this.tosUris)) {
+      if (!(TOS_ENTRIES as readonly string[]).includes(entry)) {
+        throw new RangeError(`tosUris are keyed by ${TOS_ENTRIES.join(", ")}`);
+      }
+      try {
+        httpsUrl(url, `tosUris.${entry}`);
+      } catch (cause) {
+        throw new RangeError(`tosUris.${entry} must be an HTTPS URL without user information`, { cause });
+      }
+    }
     this.protocolVersions = [...(options.protocolVersions ?? [DEFAULT_PROTOCOL_VERSION])];
     if (!this.protocolVersions.length || new Set(this.protocolVersions).size !== this.protocolVersions.length) {
       throw new RangeError("protocolVersions lists each version the company serves once");
@@ -1252,6 +1285,13 @@ interface Exchange {
    */
   readonly acceptedBy: Map<string, string | undefined>;
 }
+
+/**
+ * The entries of `poppy.json` a terms of service link is published on (§3.1): the `poppy`
+ * conversation protocol of `agent.protocols`, and the OpenAPI and MCP `apis`.
+ */
+export const TOS_ENTRIES = ["agent", "openapi", "mcp"] as const;
+export type TosEntry = (typeof TOS_ENTRIES)[number];
 
 /**
  * `feedbackTasks` as §9.3 writes them: at most 50, each an `id` and a `task`, IDs unique, and
@@ -2188,6 +2228,11 @@ export class CompanyService {
       // each side sends only what the other's version defines (§3.4).
       poppy.description = config.agentDescription;
     }
+    // Terms of service on each entry (§3.1, from 1.1): a field a 1.0 Personal Agent ignores, so
+    // in every document from 1.0; 0.4 doesn't take unknown fields so lightly.
+    const terms: Readonly<Partial<Record<TosEntry, string>>> =
+      parseVersion(protocolVersion)[0] >= 1 ? config.tosUris : {};
+    if (terms.agent !== undefined) poppy.tos_uri = terms.agent;
     const document: Record<string, unknown> = {
       protocol_version: protocolVersion,
       ...(version === undefined && config.protocolVersions.length > 1
@@ -2223,11 +2268,21 @@ export class CompanyService {
     const apis: Record<string, string>[] = [];
     const api = this.#api();
     if (api !== undefined) {
-      apis.push({ type: "openapi", url: config.apiDescription, description: api.description });
+      apis.push({
+        type: "openapi",
+        url: config.apiDescription,
+        description: api.description,
+        ...(terms.openapi === undefined ? {} : { tos_uri: terms.openapi }),
+      });
     }
     const mcp = this.#mcp();
     if (mcp !== undefined) {
-      apis.push({ type: "mcp", url: config.mcpUrl, description: mcp.description });
+      apis.push({
+        type: "mcp",
+        url: config.mcpUrl,
+        description: mcp.description,
+        ...(terms.mcp === undefined ? {} : { tos_uri: terms.mcp }),
+      });
     }
     if (apis.length) document.apis = apis;
     if (config.web) {

@@ -62,6 +62,11 @@ from ..models import Link, Operation
 from .kit import ClockPlugin, InProcessNetwork, MutableClock, StorePlugin
 
 DOMAIN = "manzanita.example"
+#: Manzanita's logo, a square image (§3.1; guides, *Adopting the protocol*).
+LOGO_URI = f"https://{DOMAIN}/logo.png"
+#: The terms of service for talking with its agent, and for its API (§3.1, from 1.1).
+AGENT_TERMS = f"https://{DOMAIN}/legal/agent-terms"
+API_TERMS = f"https://{DOMAIN}/legal/api-terms"
 ADA = {"email": "ada@example.com", "password": "correct horse battery staple"}
 ADA_CODE = "246810"
 ORDER = {"order_id": "ord_7Hk2", "item": "Ridge Jacket, size M", "status": "delivered"}
@@ -149,6 +154,10 @@ CONFIG = CompanyConfig(
         {"id": "installments", "task": "Pay in installments"},
         {"id": "split-payment", "task": "Split a payment across two cards"},
     ),
+    # Its logo (§3.1, which 1.1 recommends) and the terms of its agent and its API (§3.1,
+    # from 1.1): the API's are the URL its OpenAPI description gives too.
+    logo_uri=LOGO_URI,
+    tos_uris={"agent": AGENT_TERMS, "openapi": API_TERMS},
     feedback_answers={
         "Pay with a gift card": {
             "instructions": "Gift cards are applied on the checkout page, before paying.",
@@ -253,7 +262,7 @@ class ManzanitaApi:
     def openapi(self) -> dict[str, object]:
         return {
             "openapi": "3.1.0",
-            "info": {"title": "Manzanita Outfitters", "version": "1"},
+            "info": {"title": "Manzanita Outfitters", "version": "1", "termsOfService": API_TERMS},
             "paths": {
                 "/api/orders": {"get": {"summary": "Your orders (orders:read)"}},
                 "/api/orders/{order_id}/exchanges": {

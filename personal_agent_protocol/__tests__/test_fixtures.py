@@ -60,6 +60,7 @@ from personal_agent_protocol.extensions import (
 from personal_agent_protocol.json import loads_strict
 from personal_agent_protocol.models import (
     Author,
+    ClientMetadata,
     ConversationEvent,
     ConversationEventPage,
     DiscoveryDocument,
@@ -180,6 +181,24 @@ async def _check(case: Any) -> None:  # noqa: C901 - one branch per fixture chec
             assert document.browser_sign_in_unscoped is expect["browser_sign_in_unscoped"]
         if "browser_sign_in_scopes" in expect:
             assert list(document.browser_sign_in_scopes) == expect["browser_sign_in_scopes"]
+        if "agent_terms" in expect:
+            assert document.agent is not None
+            assert [item.tos_uri for item in document.agent.protocols] == expect["agent_terms"]
+        if "api_terms" in expect:
+            assert [api.terms_of_service() for api in document.apis] == expect["api_terms"]
+        if "monogram" in expect:
+            assert document.organization.monogram == expect["monogram"]
+    elif case.check == "client_metadata":
+        if not expect["valid"]:
+            with pytest.raises(ValueError):
+                ClientMetadata.model_validate(given)
+            return
+        metadata = ClientMetadata.model_validate(given)
+        assert metadata.poppy is not None
+        for version, implemented in expect.get("implements", {}).items():
+            assert metadata.poppy.implements(version) is implemented, version
+        for name, version in expect.get("extensions", {}).items():
+            assert metadata.poppy.implements_extension(name, version)
     elif case.check == "extension_negotiation":
         negotiated = negotiate_extensions(_descriptors(given["company"]))
         assert negotiated == expect["negotiated"]

@@ -35,6 +35,8 @@ def _resolves(reference: str) -> bool:
         fields = getattr(value, "model_fields", None)
         if isinstance(fields, dict) and part in fields:
             return True  # a pydantic field: not a class attribute
+        if part in getattr(value, "__dataclass_fields__", {}):
+            return True  # a dataclass field with a default factory: no class attribute
         if not hasattr(value, part):
             return False
         value = getattr(value, part)

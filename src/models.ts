@@ -873,15 +873,15 @@ export function parseClientVersions(value: unknown): ClientVersions {
 }
 
 /**
- * Whether every install implements protocol `version` (§3.4, §4.1): an entry of the same major
- * version, at the same minor or a later one.
+ * Whether every install implements protocol `version` (§3.4, §4.1): an entry compatible with it
+ * (`compatibleVersions`: the same major and, before 1.0, the same minor), at the same minor or a
+ * later one. `"1.1"` covers 1.0; `"0.4"` covers no other 0.x.
  */
 export function clientImplements(versions: ClientVersions, version: string): boolean {
-  const [major, minor] = parseVersion(version);
-  return versions.protocol_versions.some((listed) => {
-    const [listedMajor, listedMinor] = parseVersion(listed);
-    return listedMajor === major && listedMinor >= minor;
-  });
+  const [, minor] = parseVersion(version);
+  return versions.protocol_versions.some(
+    (listed) => compatibleVersions(listed, version) && parseVersion(listed)[1] >= minor,
+  );
 }
 
 /**
@@ -935,8 +935,9 @@ export function clientVersions(
       }),
     );
   }
-  const checked = parseClientVersions(listed);
-  return names.length ? checked : { protocol_versions: checked.protocol_versions } as ClientVersions;
+  // The normalized form, an empty extensions map included, as parseClientVersions returns it;
+  // JSON.stringify of it carries `extensions: {}`, which the member allows.
+  return parseClientVersions(listed);
 }
 
 export interface JsonWebKey extends UnknownFields {
@@ -1528,6 +1529,17 @@ export function needsIssuer(document: DiscoveryDocument): boolean {
   );
 }
 
+/**
+ * `source` without the optional members `names` when they are `null`: an absent member, so a
+ * caller that checks `!== undefined` never gets `null`.
+ */
+function withoutNull(source: Record<string, unknown>, ...names: string[]): Record<string, unknown> {
+  if (!names.some((name) => source[name] === null)) return source;
+  const copy = { ...source };
+  for (const name of names) if (copy[name] === null) delete copy[name];
+  return copy;
+}
+
 function record(value: unknown, label: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new ProtocolValidationError("invalid_type", `${label} must be an object`);
@@ -1852,7 +1864,7 @@ export function parseDiscoveryDocument(
   }
 
   const apis = array(source.apis ?? [], "apis").map((item, index) => {
-    const api = record(item, `apis[${index}]`);
+    const api = withoutNull(record(item, `apis[${index}]`), "tos_uri");
     return {
       ...api,
       type: string(api.type, `apis[${index}].type`),
@@ -1868,7 +1880,7 @@ export function parseDiscoveryDocument(
   if (source.agent !== undefined) {
     const agentSource = record(source.agent, "agent");
     const protocols = array(agentSource.protocols, "agent.protocols").map((item, index) => {
-      const protocol = record(item, `agent.protocols[${index}]`);
+      const protocol = withoutNull(record(item, `agent.protocols[${index}]`), "tos_uri");
       if (protocol.access !== undefined && typeof protocol.access !== "string") {
         throw new ProtocolValidationError("invalid_type", `agent.protocols[${index}].access must be a string`);
       }
@@ -2093,7 +2105,7 @@ export function parseOAuthServerMetadata(value: unknown): OAuthServerMetadata {
 }
 
 export function parseClientMetadata(value: unknown): ClientMetadata {
-  const source = record(value, "client metadata");
+  const source = withoutNull(record(value, "client metadata"), "poppy");
   const clientId = httpsUrl(source.client_id, "client_id");
   const clientDomain = new URL(clientId).hostname;
   const jwksUri = httpsUrl(source.jwks_uri, "jwks_uri");

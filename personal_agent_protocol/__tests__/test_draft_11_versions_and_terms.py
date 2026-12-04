@@ -35,6 +35,7 @@ from personal_agent_protocol import (
     ClientMetadata,
     ClientVersions,
     DiscoveryClient,
+    DiscoveryError,
     client_versions,
 )
 from personal_agent_protocol.company import CompanyConfig
@@ -73,7 +74,13 @@ def test_an_agent_lists_the_versions_every_install_implements() -> None:
         "protocol_versions": ["1.1"],
         "extensions": {"links": ["1"], "operations": ["3"]},
     }
-    assert client_versions(["1.0", "0.4"]) == {"protocol_versions": ["0.4", "1.0"]}
+    # Normalized: an empty extensions map when none is given, as in TypeScript.
+    assert client_versions(["1.0", "0.4"]) == {
+        "protocol_versions": ["0.4", "1.0"],
+        "extensions": {},
+    }
+    bare = ClientVersions.model_validate(client_versions(["1.0"]))
+    assert not bare.implements_extension("operations", "3")
     with pytest.raises(ValueError, match="doesn't implement"):
         client_versions(["1.2"])
 
@@ -93,6 +100,10 @@ def test_an_agent_lists_the_versions_every_install_implements() -> None:
     assert not metadata.poppy.implements_extension("operations", "2")
     # Retiring 1.0 while serving 1.1 doesn't break it; serving only 2.0 would.
     assert metadata.poppy.keeps_any(["1.1"]) and not metadata.poppy.keeps_any(["2.0"])
+    # Before 1.0 minors are incompatible (§3.4): 0.4 says nothing of 0.3.
+    old = ClientVersions(protocol_versions=["0.4"])
+    assert old.implements("0.4") and not old.implements("0.3") and not old.implements("0.5")
+    assert not old.keeps_any(["0.3"])
 
 
 @pytest.mark.parametrize(
@@ -343,3 +354,76 @@ async def test_assertion_probes_carry_a_dpop_proof_and_follow_a_nonce() -> None:
 
     with pytest.raises(SkipCase, match="refused the suite's ES256 DPoP proof"):
         await case(_context(refusing, dpop=["ES256"]), fixture)
+
+
+# Members sent as null, and the description read through the URL safety policy --------------
+
+
+def test_null_optional_members_are_absent() -> None:
+    document = DiscoveryDocument.model_validate(
+        {
+            "protocol_version": "1.1",
+            "organization": {"name": "E", "domain": "example.com"},
+            "agent": {
+                "protocols": [
+                    {
+                        "type": "poppy",
+                        "endpoint": "https://e.example/c",
+                        "description": "D",
+                        "tos_uri": None,
+                    }
+                ]
+            },
+            "apis": [
+                {
+                    "type": "openapi",
+                    "url": "https://e.example/o.json",
+                    "description": "O",
+                    "tos_uri": None,
+                }
+            ],
+        }
+    )
+    assert document.agent is not None and document.agent.protocols[0].tos_uri is None
+    own = {"info": {"termsOfService": "https://e.example/terms"}}
+    # A null tos_uri is no tos_uri: the API's own terms are used.
+    assert document.apis[0].terms_of_service(own) == "https://e.example/terms"
+    atlas = AgentIdentity(domain="atlas.example", name="Atlas")
+    assert ClientMetadata.model_validate({**atlas.metadata, "poppy": None}).poppy is None
+
+
+@pytest.mark.asyncio
+async def test_an_api_description_is_read_as_metadata_is_bounded_and_policy_checked() -> None:
+    from personal_agent_protocol.errors import PersonalAgentProtocolError
+
+    body = b'{"openapi": "3.1.0", "info": {"title": "O", "termsOfService": "https://e.example/t"}}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=body, headers={"content-type": "application/json"}, request=request
+        )
+
+    api = ApiDescriptor(type="openapi", url="https://e.example/openapi.json", description="O")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        read = await DiscoveryClient(
+            http_client=http, address_resolver=_public
+        ).fetch_api_description(api)
+        assert read["info"]["termsOfService"] == "https://e.example/t"
+        small = DiscoveryClient(
+            http_client=http, address_resolver=_public, max_api_description_bytes=len(body) - 1
+        )
+        with pytest.raises(DiscoveryError, match="size limit"):
+            await small.fetch_api_description(api)
+
+        async def private(_: str) -> list[str]:
+            return ["10.0.0.7"]
+
+        # A description at a private address is never fetched.
+        with pytest.raises(PersonalAgentProtocolError):
+            await DiscoveryClient(http_client=http, address_resolver=private).fetch_api_description(
+                api
+            )
+        with pytest.raises(DiscoveryError, match="openapi"):
+            await DiscoveryClient(http_client=http, address_resolver=_public).fetch_api_description(
+                ApiDescriptor(type="mcp", url="https://e.example/mcp", description="M")
+            )

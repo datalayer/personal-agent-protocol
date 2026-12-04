@@ -1158,12 +1158,14 @@ class ClientVersions(ProtocolModel):
         return value
 
     def implements(self, version: str) -> bool:
-        """Whether every install implements protocol `version` (§3.4, §4.1): an entry of
-        the same major version, at the same minor or a later one."""
+        """Whether every install implements protocol `version` (§3.4, §4.1): an entry
+        compatible with it (`compatible_versions`: the same major and, before 1.0, the same
+        minor), at the same minor or a later one. `"1.1"` covers 1.0; `"0.4"` covers no other
+        0.x."""
 
         wanted = parse_version(version)
         return any(
-            parse_version(listed)[0] == wanted[0] and parse_version(listed)[1] >= wanted[1]
+            compatible_versions(listed, version) and parse_version(listed)[1] >= wanted[1]
             for listed in self.protocol_versions
         )
 
@@ -1195,14 +1197,16 @@ def client_versions(
         if parsed > newest.get(parsed[0], (-1, -1)):
             newest[parsed[0]] = parsed
     listed: dict[str, Any] = {
-        "protocol_versions": [f"{major}.{minor}" for major, minor in sorted(newest.values())]
+        "protocol_versions": [f"{major}.{minor}" for major, minor in sorted(newest.values())],
+        "extensions": {},
     }
     if extensions:
         listed["extensions"] = {
             name: [versions] if isinstance(versions, str) else sorted(set(versions), key=int)
             for name, versions in sorted(extensions.items())
         }
-    return ClientVersions.model_validate(listed).model_dump(exclude_defaults=True)
+    # The normalized form, an empty `extensions` included, as the TypeScript SDK returns it.
+    return ClientVersions.model_validate(listed).model_dump()
 
 
 class ClientMetadata(ProtocolModel):

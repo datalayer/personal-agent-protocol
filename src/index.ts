@@ -163,6 +163,8 @@ export {
 export {
   discoverCompany,
   fetchSkill,
+  fetchApiDescription,
+  API_DESCRIPTION_BYTES,
   resourceMetadata,
   serviceMetadata,
   serviceResource,

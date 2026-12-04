@@ -77,7 +77,7 @@ from .crypto import (
 from .demo.kit import AgentIdentity, ControlledBrowser, MemoryVault, MutableClock, PersonalAgentHost
 from .device import DeviceSignInClient
 from .discovery import DiscoveryClient, _metadata_url
-from .errors import AuthorizationError, PersonalAgentProtocolError, TransportError
+from .errors import AuthorizationError, DiscoveryError, PersonalAgentProtocolError, TransportError
 from .extensions import negotiate_extensions
 from .feedback import FeedbackClient, FeedbackReport
 from .mcp import McpClient, McpError, fetch_mcp_server_metadata, mcp_api
@@ -2994,12 +2994,17 @@ async def _terms_of_service(ctx: ConformanceContext, _: FixtureCase) -> None:
         raise SkipCase("the company links no terms of service (tos_uri is optional, §3.1)")
     for entry in linked:
         check(str(entry.tos_uri).startswith("https://"), "every tos_uri is an HTTPS URL")
+    client = DiscoveryClient(reactor=ctx.agent.reactor, protocol_versions=ctx.protocol_versions)
     for api in document.apis:
         if api.type != "openapi" or api.tos_uri is None:
             continue
-        answer = await ctx.send("GET", api.url)
-        description = answer.json() if answer.status_code == 200 else {}
-        info = description.get("info") if isinstance(description, dict) else None
+        # As other public metadata: through the URL safety policy, at most 10 MiB, a longer
+        # description inconclusive (upstream's company kit, #100).
+        try:
+            description = await client.fetch_api_description(api)
+        except DiscoveryError as error:
+            raise SkipCase(f"the OpenAPI description could not be read ({error.code})") from error
+        info = description.get("info")
         own = info.get("termsOfService") if isinstance(info, dict) else None
         if own is not None and own != api.tos_uri:
             raise SkipCase(

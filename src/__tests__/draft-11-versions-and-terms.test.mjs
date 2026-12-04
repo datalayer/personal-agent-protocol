@@ -21,6 +21,9 @@ import { decodeJwt } from "jose";
 
 import {
   AgentIdentityClient,
+  DiscoveryError,
+  PersonalAgentProtocolError,
+  fetchApiDescription,
   CLIENT_VERSIONS_SINCE,
   LOGO_RECOMMENDED_SINCE,
   TOS_URI_SINCE,
@@ -54,7 +57,9 @@ test("an agent lists the versions every install implements", async () => {
     protocol_versions: ["1.1"],
     extensions: { links: ["1"], operations: ["3"] },
   });
-  assert.deepEqual(clientVersions(["1.0", "0.4"]), { protocol_versions: ["0.4", "1.0"] });
+  // Normalized: an empty extensions map when none is given, as in Python.
+  assert.deepEqual(clientVersions(["1.0", "0.4"]), { protocol_versions: ["0.4", "1.0"], extensions: {} });
+  assert.equal(clientImplementsExtension(clientVersions(["1.0"]), "operations", "3"), false);
   assert.throws(() => clientVersions(["1.2"]), /doesn't implement/);
 
   const atlas = await agentIdentity({ domain: "atlas.example", name: "Atlas" });
@@ -68,6 +73,10 @@ test("an agent lists the versions every install implements", async () => {
   assert.ok(!clientImplementsExtension(metadata.poppy, "operations", "2"));
   // Retiring 1.0 while serving 1.1 doesn't break it; serving only 2.0 would.
   assert.ok(keepsAnyVersion(metadata.poppy, ["1.1"]) && !keepsAnyVersion(metadata.poppy, ["2.0"]));
+  // Before 1.0 minors are incompatible (§3.4): 0.4 says nothing of 0.3.
+  const old = clientVersions(["0.4"]);
+  assert.ok(clientImplements(old, "0.4") && !clientImplements(old, "0.3") && !clientImplements(old, "0.5"));
+  assert.equal(keepsAnyVersion(old, ["0.3"]), false);
 });
 
 test("a versions list that says something else is refused", async () => {
@@ -254,4 +263,49 @@ test("assertion probes carry a DPoP proof and follow a nonce", async () => {
   // A proof refused before the condition under test: skipped with the reason.
   const refusing = () => refusal(400, "invalid_dpop_proof");
   await assert.rejects(run(await context(refusing, { dpop: ["ES256"] }), fixture), (error) => error instanceof SkipCase && /refused the suite's ES256 DPoP proof/.test(error.message));
+});
+
+// Members sent as null, and the description read through the URL safety policy -------------------
+
+test("null optional members are absent", async () => {
+  const document = parseDiscoveryDocument({
+    protocol_version: "1.1",
+    organization: { name: "E", domain: "example.com" },
+    agent: { protocols: [{ type: "poppy", endpoint: "https://e.example/c", description: "D", tos_uri: null }] },
+    apis: [{ type: "openapi", url: "https://e.example/o.json", description: "O", tos_uri: null }],
+  });
+  assert.ok(!("tos_uri" in document.agent.protocols[0]));
+  assert.ok(!("tos_uri" in document.apis[0]));
+  // A null tos_uri is no tos_uri: the API's own terms are used.
+  assert.equal(termsOfService(document.apis[0], { info: { termsOfService: "https://e.example/terms" } }), "https://e.example/terms");
+  const atlas = await agentIdentity({ domain: "atlas.example", name: "Atlas" });
+  const metadata = parseClientMetadata({ ...atlas.metadata, poppy: null });
+  assert.ok(!("poppy" in metadata));
+});
+
+test("an API description is read as metadata is, bounded and policy-checked", async () => {
+  const body = JSON.stringify({ openapi: "3.1.0", info: { title: "O", termsOfService: "https://e.example/t" } });
+  const fetch = async () => new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+  const api = { type: "openapi", url: "https://e.example/openapi.json", description: "O" };
+  const allowAll = () => undefined;
+  const read = await fetchApiDescription(api, { fetch, assertSafeUrl: allowAll });
+  assert.equal(read.info.termsOfService, "https://e.example/t");
+  await assert.rejects(
+    fetchApiDescription(api, { fetch, assertSafeUrl: allowAll, maxApiDescriptionBytes: body.length - 1 }),
+    (error) => error instanceof DiscoveryError && error.code === "response_too_large",
+  );
+  // A description the URL safety policy refuses is never fetched.
+  let fetched = false;
+  await assert.rejects(
+    fetchApiDescription(
+      { ...api, url: "https://10.0.0.7/openapi.json" },
+      { fetch: async (...args) => { fetched = true; return fetch(...args); } },
+    ),
+    (error) => error instanceof PersonalAgentProtocolError,
+  );
+  assert.equal(fetched, false);
+  await assert.rejects(
+    fetchApiDescription({ type: "mcp", url: "https://e.example/mcp", description: "M" }, { fetch, assertSafeUrl: allowAll }),
+    (error) => error instanceof DiscoveryError && error.code === "invalid_api_description",
+  );
 });

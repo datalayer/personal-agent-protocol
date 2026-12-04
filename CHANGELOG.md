@@ -58,6 +58,17 @@ addition off until a caller turns it on.
 - **Manzanita** lists a logo and the terms of its agent and its API, the API's the same URL as
   its OpenAPI description's `info.termsOfService`.
 - Upstream `d8e6ad0` (the videos page) changes no protocol text.
+- **API descriptions read as metadata is.** `DiscoveryClient.fetch_api_description(api)`
+  (`fetchApiDescription(api, options)`): an `openapi` entry's description, through the URL
+  safety policy, redirects within its rules, no credential, at most 10 MiB
+  (`max_api_description_bytes`, `maxApiDescriptionBytes`); the conformance suite reads it so,
+  a longer one inconclusive (upstream kit #100).
+- **Null optional members are absent.** In TypeScript, `tos_uri: null` on an entry and
+  `poppy: null` in client metadata are dropped, as Python reads them as `None`, so
+  `termsOfService` falls back to the API's own terms.
+- `ClientVersions.implements` (`clientImplements`) follows §3.4: before 1.0, minors are
+  incompatible, so `"0.4"` says nothing of 0.3. `client_versions` (`clientVersions`) returns
+  the normalized member, `extensions` included, empty when none is given.
 - `DRAFT_PROTOCOL_REVISION` is `2026-12-04`.
 
 ## 1.1.0a1 (2026-11-25)

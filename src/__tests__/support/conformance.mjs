@@ -85,6 +85,8 @@ import {
   conversationEndpoint,
   delegationClaims,
   discoverCompany,
+  fetchApiDescription,
+  DiscoveryError,
   implementedProtocolVersions,
   dpopProofClaims,
   TasksClient,
@@ -2218,9 +2220,18 @@ caseFor("protocol.terms-of-service")(async (ctx) => {
   for (const entry of linked) check(entry.tos_uri.startsWith("https://"), "every tos_uri is an HTTPS URL");
   for (const api of document.apis ?? []) {
     if (api.type !== "openapi" || api.tos_uri === undefined) continue;
-    const answer = await ctx.send("GET", api.url);
-    const description = answer.status === 200 ? await answer.json() : {};
-    const own = description?.info?.termsOfService;
+    // As other public metadata: through the URL safety policy, at most 10 MiB, a longer
+    // description inconclusive (upstream's company kit, #100).
+    let description;
+    try {
+      description = await fetchApiDescription(api, { reactor: ctx.agent.reactor });
+    } catch (error) {
+      if (error instanceof DiscoveryError) {
+        throw new SkipCase(`the OpenAPI description could not be read (${error.code})`);
+      }
+      throw error;
+    }
+    const own = description.info?.termsOfService;
     if (own !== undefined && own !== api.tos_uri) {
       throw new SkipCase(
         `the OpenAPI API's tos_uri (${api.tos_uri}) isn't its description's info.termsOfService` +

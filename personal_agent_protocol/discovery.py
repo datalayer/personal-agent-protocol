@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable
+from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
@@ -19,6 +20,7 @@ from .errors import DiscoveryError, ProtocolValidationError
 from .json import loads_strict
 from .models import (
     PROTOCOL_VERSIONS_CONTEXT,
+    ApiDescriptor,
     DiscoveredCompany,
     DiscoveryDocument,
     OAuthServerMetadata,
@@ -44,6 +46,10 @@ from .reactor import (
     resolve_addresses,
 )
 from .telemetry import by_domain, company_result, traced
+
+#: The most an OpenAPI description may weigh (`DiscoveryClient.fetch_api_description`): 10 MiB,
+#: the limit upstream's company kit reads one at.
+API_DESCRIPTION_BYTES = 10 * 1024 * 1024
 
 
 def _metadata_url(issuer: str) -> str:
@@ -72,6 +78,7 @@ class DiscoveryClient:
         max_redirects: int = 3,
         max_response_bytes: int = 100 * 1024,
         max_skill_bytes: int = 4 * 1024 * 1024,
+        max_api_description_bytes: int = API_DESCRIPTION_BYTES,
         timeout: float = 5.0,
         cache_bounds: CacheBounds | None = None,
         protocol_versions: Iterable[str] | None = None,
@@ -105,6 +112,9 @@ class DiscoveryClient:
         self._max_redirects = max_redirects
         self._max_bytes = max_response_bytes
         self._max_skill_bytes = max_skill_bytes
+        if max_api_description_bytes <= 0:
+            raise ValueError("max_api_description_bytes must be positive")
+        self._max_api_description_bytes = max_api_description_bytes
         self._timeout = timeout
         self._cache = MetadataCache(reactor, cache_bounds)
         self.protocol_versions = implemented_protocol_versions(protocol_versions)
@@ -440,6 +450,29 @@ class DiscoveryClient:
                 "skill_digest_mismatch", "The skill's content is not what its digest names"
             )
         return content
+
+    async def fetch_api_description(self, api: ApiDescriptor) -> dict[str, Any]:
+        """The OpenAPI description an `apis` entry of type `openapi` names (section 7), as a
+        JSON object: fetched as other public metadata is, through the URL safety policy,
+        redirects included, with no credential and no Session header, at most
+        `max_api_description_bytes` (10 MiB by default, the limit upstream's company kit
+        reads one at). A longer one is `response_too_large`, a body that is no JSON object
+        `invalid_api_description`. The description is Company content (§10.1)."""
+
+        if api.type != "openapi":
+            raise DiscoveryError(
+                "invalid_api_description", "Only an openapi entry has a description"
+            )
+        content, _, _ = await self._fetch(api.url, max_bytes=self._max_api_description_bytes)
+        try:
+            description = loads_strict(content)
+        except ValueError as error:
+            raise DiscoveryError(
+                "invalid_api_description", "The API description is not JSON"
+            ) from error
+        if not isinstance(description, dict):
+            raise DiscoveryError("invalid_api_description", "The API description is not an object")
+        return description
 
     async def _fetch(  # noqa: C901 - one branch per redirect rule
         self, url: str, *, max_bytes: int, follow_redirects: bool = True

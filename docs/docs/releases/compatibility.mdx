@@ -17,13 +17,13 @@ This page is versioned with the SDK: it describes **SDK 1.0.4**.
 
 ## Pre-release: upstream's draft 1.1
 
-The pre-release **1.1.0a2** (npm `1.1.0-alpha.2`) adds what upstream's **unpublished draft 1.1** adds
+The pre-release **1.1.0a3** (npm `1.1.0-alpha.3`) adds what upstream's **unpublished draft 1.1** adds
 to 1.0 (upstream commit `d607f4e`, 2026-12-04). The draft may change until upstream publishes 1.1, and
 so may this pre-release: the stable release stays 1.0.4, which `pip install personal-agent-protocol` and
 `npm install @datalayer/personal-agent-protocol` give. To try the pre-release, name it:
 
 ```bash
-pip install personal-agent-protocol==1.1.0a2
+pip install personal-agent-protocol==1.1.0a3
 npm install @datalayer/personal-agent-protocol@alpha
 ```
 
@@ -74,6 +74,7 @@ profile, never picked up from an unattended fetch.
 
 | SDK (PyPI and npm) | PAP profile | Specification revision | Operations | Breaking changes |
 | --- | --- | --- | --- | --- |
+| `1.1.0a3` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.3`, dist-tag `alpha`), the same code as 1.1.0a2, published again |
 | `1.1.0a2` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.2`, dist-tag `alpha`) with upstream's draft 1.1 through `d607f4e`: an agent's versions in its client metadata, terms of service on `apis` and `agent.protocols` entries, a recommended company logo and the placeholder without one; the conformance suite reads a refused assertion at a company with `auth.disabled` as inconclusive and sends DPoP proofs on its assertion probes; each addition off until turned on |
 | `1.1.0a1` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.1`, dist-tag `alpha`) with what upstream's unpublished draft 1.1 adds, each addition off until turned on; 1.0 stays the default version |
 | `1.0.4` | `0.4` | 2026-11-10 | v3 | none: the Python SDK refuses a URL with no host for it where a browser finds one (`https:///0x7f.1/`), accepts IPv6 literals with a dotted quad (`[::ffff:93.184.216.34]`) again, and refuses a host with an oversized number instead of raising |

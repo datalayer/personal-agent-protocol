@@ -7,4 +7,4 @@
 
 """Personal Agent Protocol."""
 
-__version__ = "1.1.0a2"
+__version__ = "1.1.0a3"

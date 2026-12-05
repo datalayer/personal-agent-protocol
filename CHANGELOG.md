@@ -6,6 +6,12 @@
 
 # Changelog
 
+## 1.1.0a3 (2026-12-05)
+
+A pre-release (PyPI `1.1.0a3`, npm `1.1.0-alpha.3` under the dist-tag `alpha`), the same code as
+1.1.0a2: published again so Datalayer's applications can pin a fresh pre-release. Still synced
+with upstream through `d607f4e`; 1.0 stays the default on the wire.
+
 ## 1.1.0a2 (2026-12-04)
 
 A pre-release (PyPI `1.1.0a2`, npm `1.1.0-alpha.2` under the dist-tag `alpha`): `pip install`

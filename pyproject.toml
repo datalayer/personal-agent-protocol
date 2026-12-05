@@ -81,7 +81,11 @@ packages = ["personal_agent_protocol"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-filterwarnings = ["error"]
+filterwarnings = [
+  "error",
+  # FastAPI's telemetry imports opentelemetry._logs, deprecated in OpenTelemetry 1.46: not ours to fix.
+  "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+]
 markers = [
   "load: bounded load tests, sized by PAP_LOAD_SIZE (64 by default; the load CI job runs 512)",
 ]

@@ -4,15 +4,15 @@
  * BSD 3-Clause License
  */
 
-/** Your Application, a Company, as a deck in YAML. */
+/** Your Agent, a Company, as a deck in YAML. */
 export const yaml = `deck:
-  title: Your Application, a Company
+  title: Your Agent, a Company
   subtitle: Personal Agent Protocol, by example
   template: datalayer
 slides:
   - id: pap-your-application-a-company
     type: title
-    title: Your Application, a Company
+    title: Your Agent, a Company
     subtitle: An application answers people’s own agents as a company does.
     meta: Personal Agent Protocol · 1.0 · a case
     notes: >-

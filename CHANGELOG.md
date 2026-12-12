@@ -6,6 +6,15 @@
 
 # Changelog
 
+## 1.1.0a4 (2026-12-12)
+
+A pre-release (PyPI `1.1.0a4`, npm `1.1.0-alpha.4` under the dist-tag `alpha`). The protocol and
+both SDKs are as in 1.1.0a3; one deck is renamed.
+
+- **The case deck "Your Application, a Company" is titled "Your Agent, a Company"**, the name its
+  Stage has in Agent Runtimes. Its id, `pap-your-application-a-company`, and its address in the
+  documentation are unchanged.
+
 ## 1.1.0a3 (2026-12-05)
 
 A pre-release (PyPI `1.1.0a3`, npm `1.1.0-alpha.3` under the dist-tag `alpha`), the same code as

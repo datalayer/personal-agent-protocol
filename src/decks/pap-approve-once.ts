@@ -155,7 +155,7 @@ slides:
   - id: run-it
     type: closing
     title: Run it yourself
-    cta: The next case turns it round, Your Application, a Company.
+    cta: The next case turns it round, Your Agent, a Company.
     notes: >-
       This case is played from the SDK’s demo company and described at version
       1.0 of the protocol, Poppy 1.0, as published, with version 3 of the

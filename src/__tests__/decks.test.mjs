@@ -21,7 +21,7 @@ const read = (path) => readFileSync(new URL(path, ROOT), "utf8");
 const CASES = [
   ["pap-a-person-and-a-company", "A Person and a Company"],
   ["pap-approve-once", "A Change, Approved Once"],
-  ["pap-your-application-a-company", "Your Application, a Company"],
+  ["pap-your-application-a-company", "Your Agent, a Company"],
   ["pap-two-companies", "Two Companies Together"],
 ];
 

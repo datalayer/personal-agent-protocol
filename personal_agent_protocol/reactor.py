@@ -16,7 +16,7 @@ import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Literal, Protocol, cast, runtime_checkable
@@ -177,6 +177,9 @@ class SessionJwtRequest:
     optional `agent_id` name the Session and its User; `issuer` is the Company's
     (`aud`), `client_id` the personal agent's (`iss`); `access_token`, when the
     request carries one, is hashed into `ath`. `tenant_id` says whose keys sign.
+    `extension_claims` are claims extensions add (draft 1.1, §3.3), named
+    `{extension}/{claim}`, already checked against the request's declared extensions
+    (`extensions.extension_session_claims`).
     """
 
     method: str
@@ -188,6 +191,7 @@ class SessionJwtRequest:
     sub: str
     agent_id: str | None = None
     access_token: SecretStr | None = None
+    extension_claims: Mapping[str, Any] = field(default_factory=dict)
 
 
 @runtime_checkable
@@ -359,6 +363,9 @@ class ApprovalRequest:
     Markdown is); `company_name` and `company_domain` say who asks, and are shown
     with it; `terms` and `expires_at` are the revision's; `differences` what the
     terms check found, to point out; `changed` what a new revision changed.
+    `one_time_code`, when the revision requires one (draft 1.1, Operations 3), is the
+    Company's `requires.one_time_code`: its `hint` and `format`, to show beside the
+    Company's name where the host's own interface collects the code (Operations 8.3).
     """
 
     action_id: str
@@ -372,6 +379,7 @@ class ApprovalRequest:
     expires_at: datetime | None = None
     differences: tuple[str, ...] = ()
     changed: tuple[str, ...] = ()
+    one_time_code: Any | None = None
 
 
 @runtime_checkable
@@ -1110,7 +1118,7 @@ def build_pap_reactor(
     platform.register_plugin(
         PluginManifest(
             name="personal-agent-protocol.core",
-            version="1.1.0a4",
+            version="1.1.0a5",
             contribution_points=[
                 DISCOVERY_TRANSPORTS.id,
                 URL_SAFETY_POLICIES.id,

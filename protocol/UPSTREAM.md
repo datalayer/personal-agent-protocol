@@ -6,8 +6,8 @@
 - Version 1.0 implemented, the default since SDK 0.36: 1.0 as published, frozen on 2026-11-14 (commit 8c02b42), since SDK 0.37
 - Version 1.0 specification: https://personalagentprotocol.org/docs/1.0/spec
 - Upstream source: commit 8c02b42 of https://github.com/personal-agent-protocol/personal-agent-protocol for 1.0; commit 4803900 for 0.4 (the frozen text as of ed47408, which only dropped the word "draft" from it)
-- Draft 1.1 implemented, in the pre-releases only (1.1.0aN), each addition off until turned on: upstream through commit d607f4e (2026-12-04)
-- Last reviewed by this repository: 2026-12-04 (through d607f4e)
+- Draft 1.1 implemented, in the pre-releases only (1.1.0aN), each addition off until turned on: upstream through commit 1eef4ec (2026-12-19)
+- Last reviewed by this repository: 2026-12-20 (through 1eef4ec)
 - Specification: https://personalagentprotocol.org/docs/0.4/spec
 - Guides: https://personalagentprotocol.org/docs/0.4/guides
 - Operations extension: version 3
@@ -78,7 +78,22 @@ service on `apis` and `agent.protocols` entries (`tos_uri`, 39a3d17), a
 recommended company logo and the placeholder without one (c122358), the guides'
 notes of bab265b, and the company kit's validator fixes of d607f4e as they
 apply to this repository's conformance suite (kit only: no spec text). d8e6ad0
-changes the videos page only. The kit's schemas did not change after 8c02b42.
+changes the videos page only. 1.1.0a5 takes it through 1eef4ec (2026-12-19):
+extension claims in the Session JWT (#235, 69f26fb), one-time codes in operations
+(Operations 3, 5, 6, 8.1 and 8.3; #131, f2dc9cf), a `poppy.json` that isn't a JSON
+object meaning no document (#233, e71742b), no signed-in call after a failed
+service metadata fetch (#217, df08e8f), and a delegation `iat` the agent may round
+down (#214, 3af98b2). Already true in the SDKs, with tests added: the same host for
+`jwks_uri` and `redirect_uris` as `client_id` and an `iat` in the future (#222,
+8970887), the default token's resource and scopes without `resource` (#228,
+0827536), and a 429 without a body (#236, 84f9235). Text only: MCP servers among
+the Session header's destinations (#218, 94a6aac) and retrying an approved
+operation before it expires (guides; #234, 1eef4ec). Not protocol: the RFCs tab and
+the Assertion Sign-In RFC, a proposal the SDKs don't implement (#223, #224, #225),
+the kit validator's messages for a host without a dot and an untrusted certificate,
+the design partners, a video, CONTRIBUTING, the kit's local testing notes, and the
+site's security fixes (12af3b2, 8e721e4). The kit's schemas did not change after
+8c02b42.
 When upstream publishes 1.1, a release makes it the default on the stable line.
 
 Draft 1.0 opened upstream on 2026-11-11 (272cab0, "Start the 1.0 draft") at

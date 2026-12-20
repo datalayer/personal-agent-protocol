@@ -276,7 +276,8 @@ export function delegationClaims(options: {
 /**
  * A Session JWT's claims for one request (§5.2).
  *
- * Every claim but `agent_id`, and `ath` only when the request carries an access token.
+ * Every claim but `agent_id`, and `ath` only when the request carries an access token; then any
+ * `extensionClaims` (draft 1.1, §3.3), which never replace one of the protocol's own.
  */
 export async function sessionJwtClaims(
   request: SessionJwtRequest,
@@ -293,7 +294,7 @@ export async function sessionJwtClaims(
   if (entropy.byteLength < 16) {
     throw new ProofError("weak_randomness", "A Session JWT's jti needs 128 random bits");
   }
-  return {
+  const claims: Record<string, unknown> = {
     iss: request.clientId,
     aud: request.issuer,
     sid: request.sid,
@@ -305,6 +306,25 @@ export async function sessionJwtClaims(
     ...(request.agentId === undefined ? {} : { agent_id: request.agentId }),
     ...(request.accessToken === undefined ? {} : { ath: await tokenHash(request.accessToken) }),
   };
+  for (const [name, value] of Object.entries(request.extensionClaims ?? {})) {
+    if (!name.includes("/") || name in claims) {
+      throw new ProofError("invalid_extension_claim", "An extension's claim is named {extension}/{claim}");
+    }
+    claims[name] = value;
+  }
+  return claims;
+}
+
+/**
+ * `moment` rounded down to a multiple of `stepSeconds` since the epoch, such as the start of the
+ * hour: a delegation's `iat` that can't be matched to other logs (§5.2, draft 1.1).
+ */
+export function roundedDown(moment: Date, stepSeconds: number): Date {
+  if (!(Number.isSafeInteger(stepSeconds) && stepSeconds >= 1)) {
+    throw new RangeError("stepSeconds is a whole number of seconds, at least 1");
+  }
+  const stamp = Math.floor(moment.getTime() / 1000);
+  return new Date((stamp - (stamp % stepSeconds)) * 1000);
 }
 
 export interface DelegatedSessionSignerOptions {
@@ -315,6 +335,15 @@ export interface DelegatedSessionSignerOptions {
   readonly rotateBeforeSeconds?: number;
   readonly now?: () => Date;
   readonly randomBytes?: (length: number) => Uint8Array;
+  /**
+   * Draft 1.1 (§5.2): set each delegation's `iat` earlier than the time it is signed, rounded down
+   * to this many seconds, such as 3600, and its `exp` `delegationLifetimeSeconds` after the rounded
+   * value, so its time can't be matched to other logs, such as the signing service's. Off by
+   * default: `iat` is the signing time. At most `delegationLifetimeSeconds - rotateBeforeSeconds`,
+   * so a new delegation is never already due to rotate. A Company checks a delegation's `exp` and
+   * lifetime, not an `iat` window.
+   */
+  readonly delegationIatRoundingSeconds?: number;
 }
 
 /**
@@ -333,6 +362,7 @@ export class DelegatedSessionSigner implements SessionSigner {
   readonly #rotateBefore: number;
   readonly #now: () => Date;
   readonly #randomBytes: (length: number) => Uint8Array;
+  readonly #iatRounding: number | undefined;
 
   constructor(options: DelegatedSessionSignerOptions) {
     const lifetime = options.delegationLifetimeSeconds ?? 3600;
@@ -343,6 +373,16 @@ export class DelegatedSessionSigner implements SessionSigner {
     if (!(rotateBefore >= 0 && rotateBefore < lifetime)) {
       throw new RangeError("rotateBeforeSeconds is shorter than delegationLifetimeSeconds");
     }
+    const rounding = options.delegationIatRoundingSeconds;
+    if (
+      rounding !== undefined &&
+      !(Number.isSafeInteger(rounding) && rounding >= 1 && rounding <= lifetime - rotateBefore)
+    ) {
+      throw new RangeError(
+        "delegationIatRoundingSeconds is at least 1 and at most delegationLifetimeSeconds - rotateBeforeSeconds",
+      );
+    }
+    this.#iatRounding = rounding;
     this.custody = options.custody;
     this.signer = options.signer;
     this.#lifetime = lifetime;
@@ -398,7 +438,7 @@ export class DelegatedSessionSigner implements SessionSigner {
     const claims = delegationClaims({
       clientId,
       publicKey: publicKeyJwk,
-      issuedAt: now,
+      issuedAt: this.#iatRounding === undefined ? now : roundedDown(now, this.#iatRounding),
       lifetimeSeconds: this.#lifetime,
       randomBytes: this.#randomBytes,
     });

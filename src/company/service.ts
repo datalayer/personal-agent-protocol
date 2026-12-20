@@ -142,6 +142,7 @@ import {
   approvalFromMeta,
   operationReferenceHeader,
   parseApprovalHeader,
+  withoutSatisfies,
 } from "../operations.js";
 import { BROWSER_CONTROL_EXTENSION, BROWSER_CONTROL_VERSION } from "../browser-control.js";
 import { DEFAULT_PROTOCOL_VERSION } from "../profile.js";
@@ -5693,7 +5694,8 @@ export class CompanyService {
     session: CallerSession,
     message: Message,
   ): Promise<StoredConversation> {
-    const incoming = plain(message);
+    // A one-time code in the approval's `satisfies` is never recorded (Operations 8.3).
+    const incoming = withoutSatisfies(plain(message));
     const received = this.#event({ type: "message", message: { ...incoming, role: "user" } });
     const negotiated = this.#supportsOperations(session);
     let target: StoredOperation | undefined;

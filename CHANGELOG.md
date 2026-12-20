@@ -6,6 +6,82 @@
 
 # Changelog
 
+## 1.1.0a5 (2026-12-20)
+
+A pre-release (PyPI `1.1.0a5`, npm `1.1.0-alpha.5` under the dist-tag `alpha`): `pip install`
+and `npm install` without a version keep giving 1.0.4. It takes over what upstream's
+unpublished draft 1.1 added after `d607f4e`, through upstream commit `1eef4ec` (19 December
+2026), in both SDKs. Upstream's 1.0 is unchanged, and so is the default: 1.0 on the wire, each
+addition off until a caller turns it on.
+
+- **Extension claims in the Session JWT (draft 3.3, 5.2; upstream `69f26fb`, #235).** An agent
+  passes `extension_claims` (`extensionClaims`) to `session_headers` and
+  `SessionHttpClient.request`. Each claim is named after an extension the Session declares,
+  such as `example.com/gift-wrap/order`, never a protocol claim's plain name, and goes only at a
+  Session that names 1.1: `extension_session_claims` (`extensionSessionClaims`) refuses
+  anything else with `extension_claims_not_defined`, `extension_not_declared` or
+  `invalid_extension_claim`. A company ignores claims it doesn't recognize, as it did, and now
+  keeps extensions' claims apart: `VerifiedSessionJwt.extension_claims` and `claims_of(name)`
+  (`extensionClaims`, `sessionClaimsOf`). `claim_extension` (`claimExtension`) names a claim's
+  extension.
+- **One-time codes in operations (draft Operations 3, 5, 6, 8.1, 8.3; upstream `f2dc9cf`,
+  #131).** An operation's `requires` (`OperationRequirements`, `OneTimeCodeRequirement`,
+  `OneTimeCodeFormat`) and an approval's `satisfies` (`ApprovalSatisfies`,
+  `OneTimeCodeAnswer`), in the approval body and in `Poppy-Approval` as
+  `one_time_code="…";source="user"` or `one_time_code;resend`. A `satisfies` that isn't well
+  formed is left out; a malformed `hint` or `format` is too, and never rejects a code. The host
+  passes the code it collected to `ask_user` or `approve_as_agent` (`one_time_code=`,
+  `oneTimeCode`, a `SecretStr` or `SecretValue`), or asks for a new one (`resend_code=True`,
+  `resendCode`); the approval surface is shown the requirement (`ApprovalRequest.one_time_code`).
+  An approval is refused before it is shown when the operation requires a kind the SDK doesn't
+  know (`unsupported_requirement`), when a code is missing (`one_time_code_required`), when a
+  code is given for an operation that requires none (`no_code_required`), and when the code was
+  rejected before (`code_rejected`). The same revision back after a code is
+  `ApprovalSent("code_rejected")` with the operation and its `attempts_remaining`; the code is
+  never sent again, by a new approval or by sending the saved one, and the operation becomes
+  the User's to approve (`ask_user`): the agent approves no other code on its own. In the
+  `Poppy-Approval` header, a code that also asks for a resend, or a resend that names a source,
+  is left out as malformed. A company uses `operation_requirements_allowed(version)`
+  (`operationRequirementsAllowed`) to include `requires` only from 1.1,
+  `check_one_time_code(approval, sent)` (`checkOneTimeCode`, in constant time) for check 4, and
+  `without_satisfies(message)` (`withoutSatisfies`) to keep codes out of what it records; the
+  reference companies record messages without `satisfies`. `requires` is read whenever present:
+  a 1.0 company never sends it.
+- **A `poppy.json` that isn't a JSON object means no document (draft 3; upstream `e71742b`,
+  #233).** An agent that names 1.1 reads such a body, an HTML page for one, as
+  `no_discovery_document`. A JSON object served with another media type is still
+  `invalid_content_type`. `DiscoveryClient.reads_no_document` (`readsNoDocument`).
+- **Errors fetching service metadata (draft 4.5; upstream `df08e8f`, #217), breaking within the
+  draft.** At a company whose negotiated version is 1.1, metadata whose `resource` is another
+  URL is `service_metadata_unavailable`, not absent, and isn't cached, so the agent doesn't call
+  the service signed in until a later fetch succeeds. A timeout, another error status or invalid
+  metadata was already an error. At 1.0 such metadata stays absent.
+- **A delegation `iat` rounded down (draft 5.2; upstream `3af98b2`, #214).**
+  `DelegatedSessionSigner(..., delegation_iat_rounding=timedelta(hours=1))`
+  (`delegationIatRoundingSeconds: 3600`) sets each delegation's `iat` to the start of the step,
+  its `exp` that much earlier. The rounding is at most the lifetime less `rotate_before`, so a
+  key is never due for rotation when it is made: with an hour's rounding, a lifetime of at least
+  65 minutes; anything else is refused. `rounded_down` (`roundedDown`). A company never had an `iat` window for delegations.
+- **Already true, with tests added:** `jwks_uri` and `redirect_uris` on the same host as
+  `client_id`, hosts compared lowercased, a subdomain another host (draft 4.1; upstream
+  `8970887`, #222); an `iat` further in the future than the window fails as a past one does
+  (draft 5.3; #222); the default token issued for `https://{domain}`, and the company's scopes
+  without a `resource` (draft 4.5, 4.7; upstream `0827536`, #228); a 429 without a body read as
+  `rate_limited` with `Retry-After` (draft 5.6, Mediated 5; upstream `84f9235`, #236).
+- **Text only:** MCP servers among the Session header's destinations (draft 5.2; upstream
+  `94a6aac`, #218), and retrying an approved operation whose outcome is unknown before it
+  expires (guides; upstream `1eef4ec`, #234): `OperationsClient.send` already returns
+  `unknown`.
+- **Not protocol:** upstream's RFCs tab and the Assertion Sign-In RFC (`d9bcae5`, `676344b`,
+  `7d4f6f5`; #223, #224, #225), a proposal the SDKs don't implement; the company kit's messages
+  for a host without a dot and an untrusted certificate, which this suite doesn't mirror; the
+  design partners, a video, CONTRIBUTING, the kit's local testing notes and the site's security
+  fixes. The kit's schemas are unchanged.
+- In the requirement ledger: `PAP11-3-01`, `PAP11-3.3-01`, `PAP11-4.1-02`, `PAP11-4.5-01`,
+  `PAP11-5.2-01`, `PAP11-5.2-02`, `PAP11-5.3-03`, `OPS11-3-01` to `OPS11-3-03`, `OPS11-6-01`,
+  `OPS11-8.1-01`, `OPS11-8.1-02`.
+- `DRAFT_PROTOCOL_REVISION` is `2026-12-19`.
+
 ## 1.1.0a4 (2026-12-12)
 
 A pre-release (PyPI `1.1.0a4`, npm `1.1.0-alpha.4` under the dist-tag `alpha`). The protocol and

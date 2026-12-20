@@ -27,6 +27,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`APPROVAL_SURFACES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `APPROVAL_SURFACES` constant.
 - [`ApprovalDeclined`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. A Company's final refusal of an approval that passed its checks (Operations 6).
 - [`ApprovalRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. What a user is asked to approve: nothing has been done yet.
+- [`ApprovalSatisfies`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. An approval's `satisfies` (Operations 6): the operation's `requires`, answered, with
 - [`ApprovalSent`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Class. What came of sending an approval.
 - [`ApprovalSurface`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. The host's own approval surface: the user, not a model, answers.
 - [`ApprovedUrl`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. A URL the safety policy approved, and the addresses it approved for its host.
@@ -56,6 +57,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`build_direct_sign_in_request`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/auth.py) — Function. Build a user-browser authorization URL with random state and S256 PKCE (§4.2).
 - [`build_pap_reactor`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Function. Build a PAP Reactor host with plugins and return any HTTP client it owns.
 - [`CACHES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `CACHES` constant.
+- [`check_one_time_code`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Function. Check 4 for a revision that requires a `one_time_code` (Operations 6), at the Company.
 - [`clears_context`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. Whether a message sets a `context` field to `null` to clear it (§8.4): 1.0's, so a
 - [`client_versions`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. The `poppy` member a Personal Agent lists in its client metadata (§4.1, from 1.1),
 - [`CLIENT_VERSIONS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `CLIENT_VERSIONS_SINCE` constant.
@@ -63,6 +65,8 @@ Unknown or internal symbols are deliberately excluded.
 - [`ClientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. `poppy` in a Personal Agent's client metadata document (§4.1, from 1.1): the
 - [`Clock`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. Supply timezone-aware wall-clock time to expiring protocol state.
 - [`CLOCKS`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `CLOCKS` constant.
+- [`CODE_SOURCES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `CODE_SOURCES` constant.
+- [`CodeCheck`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Constant. Public `CodeCheck` constant.
 - [`content_digest`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operator_signatures.py) — Function. The `Content-Digest` of a request body (RFC 9530 §2): its SHA-256, as a Dictionary
 - [`controller_script`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/browser_control.py) — Function. The script that provides `navigator.poppy.controller` (Browser Control 6).
 - [`controller_update_script`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/browser_control.py) — Function. The script the host runs in the page as soon as control changes (Browser Control 6).
@@ -109,6 +113,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`Ed25519OperatorKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operator_signatures.py) — Class. An operator's Ed25519 key in this process's memory.
 - [`effective_context`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. The context the Personal Agent's messages share, in order (§8.4): fields a message
 - [`ExcludedTask`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. A task the company chose not to offer through the protocol (§8.1).
+- [`EXTENSION_CLAIMS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `EXTENSION_CLAIMS_SINCE` constant.
 - [`FeedbackClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Class. Send feedback reports in a Session, signed in or out.
 - [`FeedbackDescriptor`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. Where personal agents report a task the protocol can't do at this company (§9.3):
 - [`FeedbackError`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Class. The company refused a feedback report: `invalid_request`, `rate_limited`, a token error.
@@ -155,9 +160,14 @@ Unknown or internal symbols are deliberately excluded.
 - [`new_idempotency_key`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/apis.py) — Function. A fresh key for a write: a random UUID (version 4).
 - [`new_operator_key`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operator_signatures.py) — Function. A new Ed25519 key, used for nothing but operator signatures (§5.3).
 - [`new_session_id`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/sessions.py) — Function. A new `sid`: 128 random bits, 22 URL-safe characters, never used again (§5.2).
+- [`NO_DOCUMENT_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `NO_DOCUMENT_SINCE` constant.
 - [`OAuthServerMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. The issuer's RFC 8414 metadata, with the fields this protocol requires (§3.2).
 - [`OFFLINE_ACCESS_SCOPE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `OFFLINE_ACCESS_SCOPE` constant.
 - [`on_company_host`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/browser_control.py) — Function. Whether `host` is `organization.domain` or one of its subdomains: the only pages
+- [`ONE_TIME_CODE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `ONE_TIME_CODE` constant.
+- [`OneTimeCodeAnswer`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. `satisfies.one_time_code` (Operations 6): `value`, the code as the User received it,
+- [`OneTimeCodeFormat`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. What a one-time code looks like (Operations 3): `digits` or `alphanumeric`, and its
+- [`OneTimeCodeRequirement`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. `requires.one_time_code` (Operations 3): a code the Company sent the User, such as
 - [`openapi_url`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/apis.py) — Function. The company's OpenAPI description, when it advertises one.
 - [`OpenTelemetrySink`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/telemetry.py) — Class. `pap.telemetry` as OpenTelemetry spans, one per event, under the current span.
 - [`Operation`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. One action the Company performs once it is approved (Operations 3).
@@ -165,8 +175,11 @@ Unknown or internal symbols are deliberately excluded.
 - [`OPERATION_HEADER`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Constant. Public `OPERATION_HEADER` constant.
 - [`OPERATION_REFERENCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Constant. Public `OPERATION_REFERENCE` constant.
 - [`operation_reference_header`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Function. The value of `Poppy-Operation`: a Dictionary with `sid` and `ref` as Strings.
+- [`operation_requirements_allowed`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Function. Whether a Company may include `requires` in an operation it returns to a request
+- [`OPERATION_REQUIREMENTS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `OPERATION_REQUIREMENTS_SINCE` constant.
 - [`OperationError`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Class. An operation could not be approved, or its approval could not be sent.
 - [`OperationReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Class. A website's reference to an operation (Operations 4): the `sid` of the Session the
+- [`OperationRequirements`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. An operation's `requires` (Operations 3): what its approval has to carry, keyed by
 - [`operations_content`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. A message's `extensions` carrying the Operations extension's content (Operations 2).
 - [`operations_endpoint`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Function. The `endpoint` of the Company's `operations` entry at this version, or `None`.
 - [`OPERATIONS_EXTENSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Constant. Public `OPERATIONS_EXTENSION` constant.
@@ -229,14 +242,17 @@ Unknown or internal symbols are deliberately excluded.
 - [`ReplaceablePairwiseUserIdStore`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/user_ids.py) — Class. A `pap.pairwiseUserIdStore` that can replace one User's ID at one Company (§5.1):
 - [`ReplacedUserId`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/user_ids.py) — Class. A replacement that was made: the new User ID, and what signing out did first.
 - [`request_scope`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/auth.py) — Function. The `scope` parameter of a sign-in request, or of a refresh that asks for fewer
+- [`REQUIREMENT_KINDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `REQUIREMENT_KINDS` constant.
 - [`resolve_pairwise_user_id`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/pairwise.py) — Function. Resolve the active Reactor store and return its stable pairwise ID.
 - [`ResolvingTransport`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. Every request to an untrusted host resolved, vetted, and pinned.
 - [`RETRY_POLICIES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `RETRY_POLICIES` constant.
 - [`RetryPolicy`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. When to retry a refused request (Guides, retries).
 - [`RevocationResult`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/accounts.py) — Class. A revocation the company acknowledged; the local copy is gone.
+- [`rounded_down`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Function. `moment` rounded down to a multiple of `step` since the epoch, such as the start of
 - [`RsaBlindSigningKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/blind.py) — Class. A reference `BlindSigningKey`: an RSA key of 2048 bits or more (3072 suggested).
 - [`ScopeHint`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. What a scope allows, its most consequential operation (§4.4): a Company's claim.
 - [`scopes_to_request`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/accounts.py) — Function. The scopes a new sign-in asks for when a task needs more access (§4.7).
+- [`SERVICE_METADATA_ERRORS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `SERVICE_METADATA_ERRORS_SINCE` constant.
 - [`ServiceTokens`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/accounts.py) — Class. The access tokens of one account, one per service that asks for its own (§4.5).
 - [`SESSION_SIGNERS`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `SESSION_SIGNERS` constant.
 - [`SessionClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/sessions.py) — Class. Start Sessions, and send grants to the company's token endpoint (§4, §5).
@@ -308,4 +324,5 @@ Unknown or internal symbols are deliberately excluded.
 - [`WebBotAuthSigner`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operator_signatures.py) — Class. `pap.operatorSigner`: a fresh Web Bot Auth signature for each request (§5.3).
 - [`WebsiteOperations`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Class. Operations a Company's website returns to the personal agent's own browser.
 - [`WebsiteOperationStatus`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Constant. Public `WebsiteOperationStatus` constant.
+- [`without_satisfies`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Function. A message as a Company records or returns it (Operations 8.3): its approval's
 - [`WorkingChanged`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/conversations.py) — Class. A stream's `working` event (§8.6): `working` is no recorded event, so the Company

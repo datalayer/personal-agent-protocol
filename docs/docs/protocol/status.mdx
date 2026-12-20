@@ -14,11 +14,14 @@ refresh tokens bound to their DPoP key, unknown values), the SDK applies them at
 lookalike domains (show the domain with the name) applies to every version.
 
 Upstream's [draft 1.1](https://personalagentprotocol.org/docs/spec), unpublished, is implemented in the pre-releases only
-(1.1.0aN, npm `1.1.0-alpha.N`), synced to upstream `d607f4e` (December 4, 2026) in 1.1.0a2: `offline_access`, operator
+(1.1.0aN, npm `1.1.0-alpha.N`), synced to upstream `1eef4ec` (December 19, 2026) in 1.1.0a5: `offline_access`, operator
 signatures at the authorization server, replacing a User ID, listed tasks in feedback, the versions every install of an agent
-implements in its client metadata (`poppy`), terms of service on `apis` and `agent.protocols` entries (`tos_uri`), and a
-recommended company logo with a placeholder without one. 1.0 stays the default, and each addition is off until a caller turns it
-on: see [Compatibility](/releases/compatibility/).
+implements in its client metadata (`poppy`), terms of service on `apis` and `agent.protocols` entries (`tos_uri`), a
+recommended company logo with a placeholder without one, extension claims in the Session JWT, one-time codes in operations
+(`requires` and `satisfies`), a `poppy.json` that isn't a JSON object read as no document, no signed-in call after a failed
+service metadata fetch, and a delegation `iat` rounded down. 1.0 stays the default, and each addition is off until a caller
+turns it on: see [Compatibility](/releases/compatibility/). The reference companies issue no operation that requires a
+one-time code. Upstream's Assertion Sign-In RFC is a proposal, not part of the draft, and isn't implemented.
 
 | Area                                                                                    | Status                                                                                                                                                     |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

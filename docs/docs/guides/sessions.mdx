@@ -173,6 +173,66 @@ Remote error descriptions and response bodies are not copied into public
 errors. The stable OAuth error code, HTTP status, and optional `Retry-After`
 value remain available for policy and retry decisions.
 
+## Extension claims (draft 1.1)
+
+In the pre-release, at a Session that names 1.1, an extension can define claims
+for the Session JWT. Their names start with the extension's name, and they go
+only in requests that declare the extension. Like the Session JWT's own claims,
+they never carry personal information or a value that links the user's Sessions.
+
+```python
+headers = await session_headers(
+    reactor, "GET", url, session=session, token=token,
+    extension_claims={"example.com/gift-wrap/order": "ord_7Hk2"},
+)
+# or: await client.request("GET", url, session=session, extension_claims={...})
+```
+
+```typescript
+const response = await client.request("GET", url, {
+  session,
+  extensionClaims: { "example.com/gift-wrap/order": "ord_7Hk2" },
+});
+```
+
+A claim for an extension the Session doesn't declare is `extension_not_declared`,
+one without the extension's name `invalid_extension_claim`, and any at a 1.0
+Session `extension_claims_not_defined`. A company ignores claims it doesn't
+recognize; it reads an extension's with `verified.claims_of("example.com/gift-wrap")`
+(`sessionClaimsOf(verified, "example.com/gift-wrap")`), and all of them in
+`extension_claims` (`extensionClaims`).
+
+## A rounded delegation `iat` (draft 1.1)
+
+An agent may set a delegation's `iat` earlier than the time it signs, so the
+time can't be matched to other logs. `delegation_iat_rounding`
+(`delegationIatRoundingSeconds`) rounds it down, such as to the hour; `exp`
+stays within 24 hours of `iat`, and the key rotates as before. The rounding is
+at most the lifetime less `rotate_before` (`rotateBeforeSeconds`), so a key is
+never due for rotation when it is made: with the default lifetime of one hour,
+round to the hour with a two-hour lifetime. Companies accept it at every version.
+
+```python
+signer = DelegatedSessionSigner(
+    custody,
+    signer=identity_signer,
+    delegation_lifetime=timedelta(hours=2),
+    delegation_iat_rounding=timedelta(hours=1),
+)
+```
+
+```typescript
+const signer = new DelegatedSessionSigner({
+  custody,
+  signer: identitySigner,
+  delegationLifetimeSeconds: 7200,
+  delegationIatRoundingSeconds: 3600,
+});
+```
+
+A Session JWT's own `iat` is checked on both sides of the company's clock: one
+further in the future than the acceptance window fails as one from the past does.
+
 ## Deliberate limits
 
 The SDK ships JOSE signing plus Session JWT creation and verification, but it

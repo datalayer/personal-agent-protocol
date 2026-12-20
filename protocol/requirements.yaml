@@ -1,4 +1,4 @@
-# Personal Agent Protocol 0.4 as published (upstream 4803900, frozen text as of ed47408), Operations version 3, Mediated Sign-In and Browser Control version 1, what 1.0 as published (upstream 8c02b42) changes, and what draft 1.1 (upstream d607f4e) adds: the normative requirement ledger.
+# Personal Agent Protocol 0.4 as published (upstream 4803900, frozen text as of ed47408), Operations version 3, Mediated Sign-In and Browser Control version 1, what 1.0 as published (upstream 8c02b42) changes, and what draft 1.1 (upstream 1eef4ec) adds: the normative requirement ledger.
 #
 # requirements: every MUST, MUST NOT, SHOULD, and SHOULD NOT of the specification
 # (source: spec, the default), the Operations extension (source: operations), the
@@ -13,14 +13,14 @@
 # (test_conformance.py, against the reference company over TLS).
 # status: implemented | partial | open | not-applicable, with a reason unless implemented.
 # version: '1.0' marks a statement 1.0 as published adds or changes (PAP10-*), '1.1' one that
-# draft 1.1 (upstream d607f4e) adds (PAP11-*), and '0.4' one that holds at 0.4 only; an entry
+# draft 1.1 (upstream 1eef4ec) adds (PAP11-*, OPS11-*), and '0.4' one that holds at 0.4 only; an entry
 # without it holds at every version.
 # test_requirements.py checks every test and case exists.
 
 protocol: personal-agent-protocol
 profile: '0.4'
 upstream_revision: '2026-11-10'
-reviewed: '2026-12-04'
+reviewed: '2026-12-20'
 sources:
   spec-1.1: https://personalagentprotocol.org/docs/spec
   spec-1.0: https://personalagentprotocol.org/docs/1.0/spec
@@ -4462,6 +4462,190 @@ requirements:
   - protocol.client-versions-one-per-major
   - protocol.client-versions-strings
   reason: client_versions lists only versions this SDK implements, one per major version; which SDK each of an agent's installs runs is the host's to know, so it lists what all of them implement.
+- id: PAP11-3-01
+  version: '1.1'
+  section: '3'
+  level: SHOULD
+  role: both
+  text: "A response whose body isn't a JSON object, such as an HTML page, means the domain has no poppy.json. A Company SHOULD serve the document as application/json."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.discovery:DiscoveryClient.discover
+  - personal_agent_protocol.discovery:DiscoveryClient.reads_no_document
+  - personal_agent_protocol.company.service:CompanyService.discovery_document
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_body_that_is_no_json_object_means_no_document_at_11
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_json_object_is_still_read_only_as_json_at_11
+- id: PAP11-3.3-01
+  version: '1.1'
+  section: '3.3'
+  level: MUST NOT
+  role: personal-agent
+  text: "An extension can define claims for the Session JWT (5.2). Its claim names start with the extension's name. The Personal Agent sends an extension's claims only in requests that declare the extension. Like the Session JWT's own claims, they MUST NOT contain personal information, or a value that could link the User's Sessions under different User IDs or at different Companies."
+  status: partial
+  implementation:
+  - personal_agent_protocol.extensions:extension_session_claims
+  - personal_agent_protocol.extensions:claim_extension
+  - personal_agent_protocol.crypto:session_jwt_claims
+  - personal_agent_protocol.transport:session_headers
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_an_extension_claim_is_named_after_its_extension
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_extension_claims_go_only_at_11_and_only_for_a_declared_extension
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_an_extension_claim_never_replaces_a_protocol_claim
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_session_at_11_signs_the_claims_of_the_extensions_it_declares
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_session_at_10_sends_no_extension_claims
+  reason: The SDK sends extension claims only at 1.1, only for an extension the Session declares, and only under the extension's name; what their values say is the extension's and the host's, which the SDK can't judge.
+- id: PAP11-4.1-02
+  version: '1.1'
+  section: '4.1'
+  level: MUST
+  role: both
+  text: "jwks_uri MUST be an HTTPS URL on the same host as client_id, comparing hosts after lowercasing them; a subdomain is a different host. Each of redirect_uris is on the same host as client_id, or a loopback URL."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.models:ClientMetadata.validate_same_domain_urls
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_jwks_uri_and_redirect_uris_are_on_the_client_id_host
+- id: PAP11-4.5-01
+  version: '1.1'
+  section: '4.5'
+  level: MUST NOT
+  role: personal-agent
+  text: "After a timeout, another error status, invalid metadata, or metadata whose resource is another URL, the Personal Agent MUST NOT call the service signed in until a later fetch succeeds, because the default token isn't restricted to one service."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.discovery:DiscoveryClient.service_metadata
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_metadata_for_another_resource_keeps_the_agent_signed_out_at_11
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_metadata_for_another_resource_is_still_absent_at_10
+- id: PAP11-5.2-01
+  version: '1.1'
+  section: '5.2'
+  level: MUST
+  role: company
+  text: "A Company MUST ignore Session JWT claims it doesn't recognize, such as those an extension defines (3.3)."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:verify_session_jwt
+  - personal_agent_protocol.company.verify:VerifiedSessionJwt.claims_of
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_company_ignores_claims_it_does_not_recognize_and_keeps_extensions
+- id: PAP11-5.2-02
+  version: '1.1'
+  section: '5.2'
+  level: MUST
+  role: personal-agent
+  text: "iat and exp are when the delegation was issued and when it expires. The Personal Agent MAY set iat earlier than the time it signs, such as rounded down to the start of the hour, so that its time can't be matched to other logs. exp MUST be at most 24 hours after iat."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.crypto:DelegatedSessionSigner
+  - personal_agent_protocol.crypto:rounded_down
+  - personal_agent_protocol.company.verify:verify_delegation
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_rounding_down_to_the_hour
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_delegation_iat_rounded_down_verifies_at_the_company
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_rounding_that_would_rotate_at_once_is_refused
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_delegation_issued_hours_ago_is_accepted_until_it_expires
+- id: PAP11-5.3-03
+  version: '1.1'
+  section: '5.3'
+  level: MUST
+  role: company
+  text: "The Company MUST complete the checks before relying on Session claims: iat is within an acceptance window it chooses, such as one minute. The window applies on both sides of the Company's clock, so an iat further in the future than the window allows fails too."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:verify_session_jwt
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_session_jwt_from_the_future_fails_like_one_from_the_past
+- id: OPS11-3-01
+  version: '1.1'
+  source: operations
+  section: '3'
+  level: MUST NOT
+  role: personal-agent
+  text: "An operation MAY say in requires what its approval has to carry: an object keyed by kind. An approval MUST satisfy every key (6). A Personal Agent that doesn't recognize a key MUST NOT approve the operation, and tells the User to finish another way."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.models:OperationRequirements
+  - personal_agent_protocol.operations:OperationsClient.ask_user
+  - personal_agent_protocol.operations:OperationsClient.approve_as_agent
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_an_operation_says_what_its_approval_has_to_carry
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_code_goes_only_in_the_approval_that_asked_for_it
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_the_user_approves_with_the_code_the_host_collected
+- id: OPS11-3-02
+  version: '1.1'
+  source: operations
+  section: '3'
+  level: MUST
+  role: company
+  text: "A Company MUST include requires only when the request's Poppy-Version is 1.1 or later."
+  status: partial
+  implementation:
+  - personal_agent_protocol.operations:operation_requirements_allowed
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_company_includes_requires_only_from_11
+  reason: The SDK gives a company the check; the reference companies issue no operation with requires.
+- id: OPS11-3-03
+  version: '1.1'
+  source: operations
+  section: '3'
+  level: MUST NOT
+  role: personal-agent
+  text: "hint and format only help the Personal Agent show an input. It MUST NOT reject or change a code because of them. The Company checks the code."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.models:OneTimeCodeRequirement
+  - personal_agent_protocol.operations:OperationsClient.ask_user
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_an_operation_says_what_its_approval_has_to_carry
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_the_user_approves_with_the_code_the_host_collected
+- id: OPS11-6-01
+  version: '1.1'
+  source: operations
+  section: '6'
+  level: MUST NOT
+  role: company
+  text: "Check 4: the approval satisfies every key in the revision's requires; for one_time_code, the code is the one the Company sent. A Company MUST NOT answer an approval with the revision it names, except when check 4 fails, so a Personal Agent never retries the same approval in a loop."
+  status: partial
+  implementation:
+  - personal_agent_protocol.operations:check_one_time_code
+  - personal_agent_protocol.operations:OperationsClient.send
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_the_company_checks_the_code_it_sent
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_satisfies_not_well_formed_is_left_out
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_wrong_code_returns_the_same_revision_and_is_never_sent_again
+  reason: The SDK gives a company check 4 and the agent reads the same revision back as a rejected code; the reference companies issue no operation with requires, so they make no check 4.
+- id: OPS11-8.1-01
+  version: '1.1'
+  source: operations
+  section: '8.1'
+  level: MUST
+  role: personal-agent
+  text: "The Personal Agent MUST send a code only to the Company that sent it, in the approval of the operation that requires it."
+  status: partial
+  implementation:
+  - personal_agent_protocol.operations:OperationsClient.ask_user
+  - personal_agent_protocol.operations:approval_header
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_code_goes_only_in_the_approval_that_asked_for_it
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_the_approval_header_carries_a_code_and_a_resend
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_an_agent_approval_carries_the_code_with_source_agent
+  reason: The SDK puts a code only in the approval of an operation that requires one; which Company sent a code the host fills in from the User's texts or email is the host's to determine.
+- id: OPS11-8.1-02
+  version: '1.1'
+  source: operations
+  section: '8.1'
+  level: MUST
+  role: company
+  text: "The Company MUST leave satisfies out of the conversation messages, events, and transcripts it records or returns, and MUST NOT repeat a code in a response."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.operations:without_satisfies
+  - personal_agent_protocol.company.service:CompanyService
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_company_leaves_satisfies_out_of_what_it_records
+  - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_the_reference_company_records_no_code
 guide:
 - id: GUIDE-secrets-01
   source: guide

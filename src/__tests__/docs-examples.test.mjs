@@ -350,6 +350,44 @@ example("docs/docs/guides/operations.mdx#0", async (w) => {
 });
 
 example("docs/docs/guides/operations.mdx#1", async () => {
+  // Draft 1.1: a code the host collected goes in the approval; the same revision back is a
+  // wrong code.
+  const fixture = JSON.parse(readFileSync(new URL("protocol/fixtures/operation-valid.json", ROOT), "utf8"));
+  const coded = (code = {}) =>
+    portable.parseOperation({ ...fixture, requires: { one_time_code: { hint: "Enter the code we texted", ...code } } });
+  const asked = [];
+  const reactor = portable.buildPapReactor({}, [
+    {
+      name: "@tests/docs-codes",
+      contributes: [
+        { point: portable.Clocks, value: { now: () => new Date("2026-10-10T12:00:00Z") }, options: { id: "fixed", order: 10 } },
+        { point: portable.ApprovalSurfaces, value: { approve: async (request) => (asked.push(request), true) }, options: { id: "user" } },
+      ],
+    },
+  ]);
+  const shown = [];
+  return [
+    {
+      operations: new portable.OperationsClient({ reactor }),
+      operation: coded(),
+      organization: { name: "Shop", domain: "shop.example" },
+      tenantId: TENANT,
+      SecretValue: portable.SecretValue,
+      codeTheUserTyped: "482910",
+      call: async () => ({ operation: coded({ attempts_remaining: 2 }) }),
+      showAgain: (requirement) => shown.push(requirement),
+    },
+    async (values) => {
+      assert.deepEqual(values.approval.satisfies, { one_time_code: { value: "482910", source: "user" } });
+      assert.equal(asked[0].oneTimeCode.hint, "Enter the code we texted");
+      assert.equal(values.sent.status, "code_rejected");
+      assert.equal(shown[0].attempts_remaining, 2);
+      reactor.stop();
+    },
+  ];
+});
+
+example("docs/docs/guides/operations.mdx#2", async () => {
   const shown = JSON.parse(readFileSync(new URL("protocol/fixtures/pap-confirm-display.json", ROOT), "utf8"));
   return [
     { result: { _meta: { "reactor.ui/display": shown } } },
@@ -358,6 +396,31 @@ example("docs/docs/guides/operations.mdx#1", async () => {
     },
   ];
 });
+
+example("docs/docs/guides/sessions.mdx#1", async (w) => {
+  // Draft 1.1: what the transport is asked to sign. That a declared extension's claims are
+  // signed at a 1.1 Session is draft-11-codes-and-claims.test.mjs's.
+  const requests = [];
+  const client = { request: async (method, url, options) => (requests.push(options), { status: 200 }) };
+  return [
+    { client, url: "https://shop.example/api/orders", session: await w.signedOut("shop.example") },
+    async () => {
+      const claims = requests[0].extensionClaims;
+      assert.deepEqual(claims, { "example.com/gift-wrap/order": "ord_7Hk2" });
+      const extensions = { "example.com/gift-wrap": "1" };
+      assert.deepEqual(portable.extensionSessionClaims(claims, { extensions, protocolVersion: "1.1" }), claims);
+    },
+  ];
+});
+
+example("docs/docs/guides/sessions.mdx#2", async (w) => [
+  {
+    custody: new portable.InMemoryDelegatedKeys(),
+    identitySigner: w.identity.signer,
+    DelegatedSessionSigner: portable.DelegatedSessionSigner,
+  },
+  async (values) => assert.ok(values.signer instanceof portable.DelegatedSessionSigner),
+]);
 
 // OpenAPI, MCP and the website ----------------------------------------------------------
 

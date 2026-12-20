@@ -499,6 +499,27 @@ export const LOGO_RECOMMENDED_SINCE = "1.1";
  * versions every one of its installs implements. A 1.0 Company ignores the member.
  */
 export const CLIENT_VERSIONS_SINCE = "1.1";
+/**
+ * The protocol version that defines extension claims in the Session JWT (§3.3, §5.2): named
+ * `{extension}/{claim}`, sent only in requests that declare the extension.
+ */
+export const EXTENSION_CLAIMS_SINCE = "1.1";
+/**
+ * The protocol version from which a `poppy.json` response whose body isn't a JSON object, such
+ * as an HTML page with HTTP 200, means the domain has no document (§3).
+ */
+export const NO_DOCUMENT_SINCE = "1.1";
+/**
+ * The protocol version from which only HTTP 200 with valid metadata counts as a service's
+ * protected resource metadata, and any other failure keeps the agent from calling the service
+ * signed in until a later fetch succeeds (§4.5).
+ */
+export const SERVICE_METADATA_ERRORS_SINCE = "1.1";
+/**
+ * The protocol version from which an operation may say in `requires` what its approval has to
+ * carry (Operations 3): a Company includes it only for requests at this version.
+ */
+export const OPERATION_REQUIREMENTS_SINCE = "1.1";
 
 /**
  * A task the Company already knows can't be done, listed in `feedback.tasks` with an ID to
@@ -969,6 +990,83 @@ export interface Operation extends UnknownFields {
   readonly summary?: string;
   readonly terms: Readonly<Record<string, unknown>>;
   readonly expires_at: string;
+  /**
+   * What an approval of this revision has to carry (draft 1.1, Operations 3), such as a
+   * one-time code; a Company includes it only for requests at 1.1 or later.
+   */
+  readonly requires?: OperationRequirements;
+}
+
+/** The one kind of requirement draft 1.1 defines (Operations 3): a code the Company sent. */
+export const ONE_TIME_CODE = "one_time_code";
+/**
+ * The kinds of requirement this SDK recognizes: an operation requiring another is never approved
+ * here, and the User finishes another way (Operations 3).
+ */
+export const REQUIREMENT_KINDS = [ONE_TIME_CODE] as const;
+
+/**
+ * What a one-time code looks like (Operations 3): `digits` or `alphanumeric`, and its `length`.
+ * It only helps show an input: a code is never rejected or changed for it.
+ */
+export interface OneTimeCodeFormat extends UnknownFields {
+  readonly characters?: "digits" | "alphanumeric";
+  readonly length?: number;
+}
+
+/**
+ * `requires.one_time_code` (Operations 3): a code the Company sent the User, such as by text or
+ * email. `hint` says where to find it and `format` what it looks like, both only to show an input
+ * (Company content, never a reason to reject a code); `attempts_remaining`, with a wrong code, how
+ * many more codes the Company accepts for this revision. A member that isn't well formed is left
+ * out.
+ */
+export interface OneTimeCodeRequirement extends UnknownFields {
+  readonly hint?: string;
+  readonly format?: OneTimeCodeFormat;
+  readonly attempts_remaining?: number;
+}
+
+/**
+ * An operation's `requires` (Operations 3): what its approval has to carry, keyed by kind.
+ * `one_time_code` is the one kind defined; any other key is kept, and
+ * `unrecognizedRequirements` names it, so that the Personal Agent never approves the operation.
+ */
+export interface OperationRequirements extends UnknownFields {
+  readonly one_time_code?: OneTimeCodeRequirement;
+}
+
+/** The kinds an operation requires that this SDK doesn't recognize: never approved here. */
+export function unrecognizedRequirements(operation: Pick<Operation, "requires">): readonly string[] {
+  return Object.keys(operation.requires ?? {})
+    .filter((kind) => !(REQUIREMENT_KINDS as readonly string[]).includes(kind))
+    .sort();
+}
+
+/**
+ * Who filled in a one-time code (Operations 6): the User, or the Personal Agent from the User's
+ * own texts or email with their permission.
+ */
+export const CODE_SOURCES = ["user", "agent"] as const;
+/** `satisfies.one_time_code.source` (Operations 6): `user` or `agent`, one of `CODE_SOURCES`. */
+export type CodeSource = (typeof CODE_SOURCES)[number];
+
+/**
+ * `satisfies.one_time_code` (Operations 6): `value`, the code as the User received it, and
+ * `source`, `user` or `agent`; or, to ask for a new code, `resend` and neither. `value` is a
+ * secret (Operations 8.3): a Company leaves `satisfies` out of the messages, events and
+ * transcripts it records.
+ */
+export type OneTimeCodeAnswer =
+  | { readonly value: string; readonly source: CodeSource; readonly resend?: never }
+  | { readonly resend: true; readonly value?: never; readonly source?: never };
+
+/**
+ * An approval's `satisfies` (Operations 6): the operation's `requires`, answered, with the same
+ * keys. Kinds this SDK doesn't define are kept as they came.
+ */
+export interface ApprovalSatisfies extends UnknownFields {
+  readonly one_time_code?: OneTimeCodeAnswer;
 }
 
 /**
@@ -1036,6 +1134,11 @@ export interface Approval {
   readonly approved_at?: number;
   readonly input_type?: string;
   readonly reference?: string;
+  /**
+   * What the operation's `requires` asked for (draft 1.1, Operations 6): a one-time code, or a
+   * request for a new one. A secret: never recorded by a Company.
+   */
+  readonly satisfies?: ApprovalSatisfies;
 }
 
 /**
@@ -2215,7 +2318,7 @@ export function parseJsonWebKeySet(value: unknown): JsonWebKeySet {
 }
 
 export function parseOperation(value: unknown): Operation {
-  const source = nullsAbsent(value, "operation", ["summary"]);
+  const source = nullsAbsent(value, "operation", ["summary", "requires"]);
   return {
     ...source,
     operation_id: identifier(source.operation_id, "operation.operation_id"),
@@ -2223,7 +2326,64 @@ export function parseOperation(value: unknown): Operation {
     ...(source.summary === undefined ? {} : { summary: string(source.summary, "operation.summary") }),
     terms: record(source.terms, "operation.terms"),
     expires_at: timestamp(source.expires_at, "operation.expires_at"),
+    ...(source.requires === undefined ? {} : { requires: parseOperationRequirements(source.requires) }),
   } as Operation;
+}
+
+function plainObject(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** An operation's `requires`: an object keyed by kind; members of a code not well formed are left out. */
+export function parseOperationRequirements(value: unknown): OperationRequirements {
+  const source = nullsAbsent(value, "operation.requires", [ONE_TIME_CODE]);
+  if (source.one_time_code === undefined) return source as OperationRequirements;
+  const code = record(source.one_time_code, "operation.requires.one_time_code");
+  const format = plainObject(code.format);
+  const characters = format?.characters;
+  const length = format?.length;
+  const attempts = code.attempts_remaining;
+  const requirement: OneTimeCodeRequirement = {
+    ...Object.fromEntries(
+      Object.entries(code).filter(([name]) => !["hint", "format", "attempts_remaining"].includes(name)),
+    ),
+    ...(typeof code.hint === "string" && code.hint ? { hint: code.hint } : {}),
+    ...(format === undefined
+      ? {}
+      : {
+          format: {
+            ...Object.fromEntries(Object.entries(format).filter(([name]) => !["characters", "length"].includes(name))),
+            ...(characters === "digits" || characters === "alphanumeric" ? { characters } : {}),
+            ...(typeof length === "number" && Number.isSafeInteger(length) && length > 0 ? { length } : {}),
+          },
+        }),
+    ...(typeof attempts === "number" && Number.isSafeInteger(attempts) && attempts > 0
+      ? { attempts_remaining: attempts }
+      : {}),
+  };
+  return { ...source, one_time_code: requirement } as OperationRequirements;
+}
+
+/** An approval's `satisfies`, or `undefined` when it isn't well formed (then it fails check 4). */
+export function parseApprovalSatisfies(value: unknown): ApprovalSatisfies | undefined {
+  const source = plainObject(value);
+  if (source === undefined) return undefined;
+  if (source.one_time_code === undefined) return source as ApprovalSatisfies;
+  const code = plainObject(source.one_time_code);
+  if (code === undefined) return undefined;
+  let answer: OneTimeCodeAnswer;
+  if (code.resend === true) {
+    if (code.value !== undefined || code.source !== undefined) return undefined;
+    answer = { resend: true };
+  } else {
+    if (code.resend !== undefined) return undefined;
+    if (typeof code.value !== "string" || !code.value) return undefined;
+    if (code.source !== "user" && code.source !== "agent") return undefined;
+    answer = { value: code.value, source: code.source };
+  }
+  return { ...source, one_time_code: answer } as ApprovalSatisfies;
 }
 
 export function parseApprovalDeclined(value: unknown): ApprovalDeclined {
@@ -2306,6 +2466,8 @@ export function parseApproval(value: unknown): Approval {
   const approvedAt = source.approved_at;
   const inputType = source.input_type;
   const reference = source.reference;
+  // Not well formed: left out, so the approval fails check 4 where it needs a code.
+  const satisfies = source.satisfies === undefined ? undefined : parseApprovalSatisfies(source.satisfies);
   return {
     operation_id: identifier(source.operation_id, "approval.operation_id"),
     revision: identifier(source.revision, "approval.revision"),
@@ -2316,6 +2478,7 @@ export function parseApproval(value: unknown): Approval {
       ? { input_type: inputType }
       : {}),
     ...(typeof reference === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(reference) ? { reference } : {}),
+    ...(satisfies === undefined ? {} : { satisfies }),
   };
 }
 

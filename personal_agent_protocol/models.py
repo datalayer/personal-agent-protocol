@@ -726,6 +726,19 @@ LOGO_RECOMMENDED_SINCE = "1.1"
 #: The protocol version that defines `poppy` in a Personal Agent's client metadata (§4.1):
 #: the versions every one of its installs implements. A 1.0 Company ignores the member.
 CLIENT_VERSIONS_SINCE = "1.1"
+#: The protocol version that defines extension claims in the Session JWT (§3.3, §5.2):
+#: named `{extension}/{claim}`, sent only in requests that declare the extension.
+EXTENSION_CLAIMS_SINCE = "1.1"
+#: The protocol version from which a `poppy.json` response whose body isn't a JSON
+#: object, such as an HTML page with HTTP 200, means the domain has no document (§3).
+NO_DOCUMENT_SINCE = "1.1"
+#: The protocol version from which only HTTP 200 with valid metadata counts as a service's
+#: protected resource metadata, and any other failure keeps the agent from calling the
+#: service signed in until a later fetch succeeds (§4.5).
+SERVICE_METADATA_ERRORS_SINCE = "1.1"
+#: The protocol version from which an operation may say in `requires` what its approval
+#: has to carry (Operations 3): a Company includes it only for requests at this version.
+OPERATION_REQUIREMENTS_SINCE = "1.1"
 
 
 class ListedTask(ProtocolModel):
@@ -1352,12 +1365,99 @@ class JsonWebKeySet(ProtocolModel):
     keys: list[JsonWebKey] = Field(min_length=1)
 
 
+#: The one kind of requirement draft 1.1 defines (Operations 3): a code the Company sent.
+ONE_TIME_CODE = "one_time_code"
+#: The kinds of requirement this SDK recognizes: an operation requiring another is never
+#: approved here, and the User finishes another way (Operations 3).
+REQUIREMENT_KINDS = (ONE_TIME_CODE,)
+
+
+class _OptionalsAbsent(ProtocolModel):
+    """A model whose optional members, when there are none, are absent, never `null`."""
+
+    @model_serializer(mode="wrap")
+    def _absent_not_null(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        value = handler(self)
+        for name in type(self).model_fields:
+            if value.get(name) is None:
+                value.pop(name, None)
+        return value
+
+
+class OneTimeCodeFormat(_OptionalsAbsent):
+    """What a one-time code looks like (Operations 3): `digits` or `alphanumeric`, and its
+    `length`. It only helps show an input: a code is never rejected or changed for it."""
+
+    characters: Literal["digits", "alphanumeric"] | None = None
+    length: int | None = None
+
+    @field_validator("characters", mode="before")
+    @classmethod
+    def validate_characters(cls, value: object) -> str | None:
+        return value if value in ("digits", "alphanumeric") else None
+
+    @field_validator("length", mode="before")
+    @classmethod
+    def validate_length(cls, value: object) -> int | None:
+        return value if type(value) is int and value > 0 else None
+
+
+class OneTimeCodeRequirement(_OptionalsAbsent):
+    """`requires.one_time_code` (Operations 3): a code the Company sent the User, such as
+    by text or email. `hint` says where to find it and `format` what it looks like, both
+    only to show an input (Company content, never a reason to reject a code);
+    `attempts_remaining`, with a wrong code, how many more codes the Company accepts for
+    this revision. A member that isn't well formed is left out."""
+
+    hint: str | None = None
+    format: OneTimeCodeFormat | None = None
+    attempts_remaining: int | None = None
+
+    @field_validator("hint", mode="before")
+    @classmethod
+    def validate_hint(cls, value: object) -> str | None:
+        return value if isinstance(value, str) and value else None
+
+    @field_validator("format", mode="before")
+    @classmethod
+    def validate_format(cls, value: object) -> object:
+        return value if isinstance(value, Mapping | OneTimeCodeFormat) else None
+
+    @field_validator("attempts_remaining", mode="before")
+    @classmethod
+    def validate_attempts(cls, value: object) -> int | None:
+        return value if type(value) is int and value > 0 else None
+
+
+class OperationRequirements(_OptionalsAbsent):
+    """An operation's `requires` (Operations 3): what its approval has to carry, keyed by
+    kind. `one_time_code` is the one kind defined; any other key is kept, and
+    `unrecognized` names it, so that the Personal Agent never approves the operation."""
+
+    one_time_code: OneTimeCodeRequirement | None = None
+
+    @property
+    def unrecognized(self) -> tuple[str, ...]:
+        """The kinds this SDK doesn't recognize: such an operation is never approved here."""
+
+        return tuple(sorted(self.model_extra or {}))
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """Every kind the operation requires, recognized or not."""
+
+        known = (ONE_TIME_CODE,) if self.one_time_code is not None else ()
+        return (*known, *self.unrecognized)
+
+
 class Operation(ProtocolModel):
     """One action the Company performs once it is approved (Operations 3).
 
     `terms` are required and hold everything that affects the action; `summary`, the same
     terms in plain language, is optional. `revision` is opaque: it identifies these terms,
-    and the Company changes it whenever the `terms` or `expires_at` change.
+    and the Company changes it whenever the `terms` or `expires_at` change. `requires`
+    (draft 1.1) says what an approval of this revision has to carry, such as a one-time
+    code; a Company includes it only for requests at 1.1 or later.
     """
 
     operation_id: str
@@ -1365,14 +1465,16 @@ class Operation(ProtocolModel):
     summary: str | None = Field(default=None, min_length=1)
     terms: dict[str, Any]
     expires_at: datetime
+    requires: OperationRequirements | None = None
 
     @model_serializer(mode="wrap")
     def _absent_not_null(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """`summary`, when there is none, is absent, never `null`."""
+        """`summary` and `requires`, when there are none, are absent, never `null`."""
 
         value = handler(self)
-        if value.get("summary") is None:
-            value.pop("summary", None)
+        for name in ("summary", "requires"):
+            if value.get(name) is None:
+                value.pop(name, None)
         return value
 
     @property
@@ -1415,6 +1517,48 @@ def terms_leaves(value: object, path: str = "") -> dict[str, object]:
     return {path: value}
 
 
+#: Who filled in a one-time code (Operations 6): the User, or the Personal Agent from the
+#: User's own texts or email with their permission.
+CODE_SOURCES = ("user", "agent")
+
+
+class OneTimeCodeAnswer(_OptionalsAbsent):
+    """`satisfies.one_time_code` (Operations 6): `value`, the code as the User received it,
+    and `source`, `user` or `agent`; or, to ask for a new code, `resend` and neither.
+
+    `value` is a secret (Operations 8.3): it is left out of this model's `repr`, and a
+    Company leaves `satisfies` out of the messages, events and transcripts it records.
+    """
+
+    value: str | None = Field(default=None, repr=False)
+    source: Literal["user", "agent"] | None = None
+    resend: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_shape(self) -> OneTimeCodeAnswer:
+        if self.resend is True:
+            if self.value is not None or self.source is not None:
+                raise ValueError("a resend carries no code and no source")
+            return self
+        if self.resend is not None:
+            raise ValueError("resend is true or absent")
+        if not self.value or self.source is None:
+            raise ValueError("a one-time code has its value and its source")
+        return self
+
+
+class ApprovalSatisfies(_OptionalsAbsent):
+    """An approval's `satisfies` (Operations 6): the operation's `requires`, answered, with
+    the same keys. Kinds this SDK doesn't define are kept as they came."""
+
+    one_time_code: OneTimeCodeAnswer | None = None
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        known = (ONE_TIME_CODE,) if self.one_time_code is not None else ()
+        return (*known, *sorted(self.model_extra or {}))
+
+
 class Approval(ProtocolModel):
     """A statement that this revision of an operation is approved (Operations 5, 6).
 
@@ -1435,10 +1579,33 @@ class Approval(ProtocolModel):
     approved_at: int | None = None
     input_type: str | None = None
     reference: str | None = None
+    #: What the operation's `requires` asked for (draft 1.1, Operations 6): a one-time code,
+    #: or a request for a new one. A secret: never recorded by a Company.
+    satisfies: ApprovalSatisfies | None = Field(default=None, repr=False)
 
     _ids = field_validator("operation_id", "revision")(
         lambda value: _identifier(value, "an operation ID or revision")
     )
+
+    @model_serializer(mode="wrap")
+    def _no_null_satisfies(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """`satisfies`, when there is none, is absent, never `null`."""
+
+        value = handler(self)
+        if value.get("satisfies") is None:
+            value.pop("satisfies", None)
+        return value
+
+    @field_validator("satisfies", mode="before")
+    @classmethod
+    def validate_satisfies(cls, value: object) -> object:
+        # Not well formed: left out, so the approval fails check 4 where it needs a code.
+        if value is None or isinstance(value, ApprovalSatisfies):
+            return value
+        try:
+            return ApprovalSatisfies.model_validate(value)
+        except ValidationError:
+            return None
 
     @field_validator("approved_at", mode="before")
     @classmethod

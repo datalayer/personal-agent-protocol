@@ -38,6 +38,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`approvalFromMeta`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The approval in an MCP tool call's `_meta`, or `undefined` (unknown members are ignored).
 - [`approvalHeader`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The value of `Poppy-Approval` (Operations 6): `operation_id`, `revision`, `approver` and any
 - [`ApprovalRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. What a user is asked to approve: nothing has been done yet.
+- [`ApprovalSatisfies`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. An approval's `satisfies` (Operations 6): the operation's `requires`, answered, with the same
 - [`ApprovalSent`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Interface; entry `.`. What came of sending an approval.
 - [`ApprovalSurface`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. The host's own approval surface: the user, not a model, answers.
 - [`ApprovalSurfaces`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. `ApprovalSurface`: the host's own surface, where the user answers (Operations 5).
@@ -83,9 +84,11 @@ Unknown or internal symbols are deliberately excluded.
 - [`cacheLifetime`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/limits.ts) — Function; entry `.`. Seconds to keep a response by its `Cache-Control`, or `undefined` when it must not be cached.
 - [`Caches`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `Caches`.
 - [`challengeParameters`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/refusals.ts) — Function; entry `.`. The quoted parameters of a `WWW-Authenticate` header: `error`, `scope`, `extension`...
+- [`checkOneTimeCode`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. Check 4 for a revision that requires a `one_time_code` (Operations 6), at the Company.
 - [`checkOperatorSignatureRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Function; entry `.`. `RangeError` unless the request names the Session header or the content digest of a request
 - [`chooseProtocolVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The newest version, among `protocolVersion` and `supportedVersions`, that is compatible with
 - [`chosenVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The version a Personal Agent that implements `implemented` (this SDK's default versions
+- [`claimExtension`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. The extension a Session JWT claim belongs to (§3.3, from 1.1): the name before its last `/` when
 - [`clearsContext`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether a message sets a `context` field to `null` to clear it (§8.4): 1.0's, so a Personal
 - [`CLIENT_VERSIONS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version that defines `poppy` in a Personal Agent's client metadata (§4.1): the
 - [`ClientAssertionClaims`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Interface; entry `.`. The claims of a `private_key_jwt` client assertion (§4.1).
@@ -97,6 +100,9 @@ Unknown or internal symbols are deliberately excluded.
 - [`ClientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. `poppy` in a Personal Agent's client metadata document (§4.1, from 1.1): the versions every one
 - [`Clock`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Public TypeScript interface `Clock`.
 - [`Clocks`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `Clocks`.
+- [`CODE_SOURCES`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. Who filled in a one-time code (Operations 6): the User, or the Personal Agent from the User's
+- [`CodeCheck`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Type; entry `.`. What `checkOneTimeCode` finds (Operations 6, check 4).
+- [`CodeSource`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Type; entry `.`. `satisfies.one_time_code.source` (Operations 6): `user` or `agent`, one of `CODE_SOURCES`.
 - [`companyExtension`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The Company's entry for `name` at `version` (§3.3), or `undefined`.
 - [`companyIdentifier`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Who the Company is (§3.2): its issuer, else `https://{organization.domain}`.
 - [`companyIssuer`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The Company's OAuth issuer, as found from its domain (§3.2).
@@ -127,6 +133,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`ConversationStreamOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/conversations.ts) — Interface; entry `.`. Public TypeScript interface `ConversationStreamOptions`.
 - [`createPapCorePlugin`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Function; entry `.`. Public TypeScript function `createPapCorePlugin`.
 - [`CROSS_DEVICE_LIFETIME_SECONDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/auth.ts) — Const; entry `.`. The longest a Direct Sign-In request lives when its link opens on another device: a
+- [`declaredExtensions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. The extensions a request declares in `Poppy-Extensions` (§3.4): those of the Session, except the
 - [`declinedFrom`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The decline a Company answered an approval with, or `undefined` (Operations 6).
 - [`DEFAULT_CACHE_BOUNDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/limits.ts) — Const; entry `.`. At least a minute, at most a day (the Guides' example bounds).
 - [`DEFAULT_PROTOCOL_VERSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The version used unless a Personal Agent or a Company names others: 1.0 as published.
@@ -180,18 +187,20 @@ Unknown or internal symbols are deliberately excluded.
 - [`DpopProofRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. What one DPoP proof is signed for (§4.5, RFC 9449 §4.2).
 - [`DpopProver`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Sign the DPoP proof of one request (§4.5).
 - [`DpopProvers`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. `DpopProver`: the DPoP proof of a request, when the Company lists ES256 or bound a token.
-- [`DRAFT_PROTOCOL_REVISION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The draft 1.1 text implemented: upstream on 2026-12-04 (commit d607f4e).
+- [`DRAFT_PROTOCOL_REVISION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The draft 1.1 text implemented: upstream on 2026-12-19 (commit 1eef4ec).
 - [`DRAFT_PROTOCOL_VERSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. Upstream's draft 1.1, unpublished: available when named, and it may change.
 - [`Ed25519OperatorKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Class; entry `.`. An operator's Ed25519 key in this process's memory.
 - [`effectiveChanges`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A hint's `changes`, with a value this SDK doesn't know read as `irreversible` (§4.4).
 - [`effectiveContext`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The context the Personal Agent's messages share, in order (§8.4): fields a message leaves out
 - [`emsaPssEncode`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/blind.ts) — Value; entry `.`. Public TypeScript value `emsaPssEncode`.
 - [`ExcludedTask`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. A task the company chose not to offer through the protocol (§8.1).
+- [`EXTENSION_CLAIMS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version that defines extension claims in the Session JWT (§3.3, §5.2): named
 - [`ExtensionDescriptor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Public TypeScript interface `ExtensionDescriptor`.
 - [`extensionDomain`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. The domain a third-party extension name is under, else `undefined`.
 - [`extensionNameKind`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. `plain` for a protocol-defined name, `third-party` for `domain/name`, else `invalid`.
 - [`extensionRequired`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. The extension a `403 extension_required` names, else `undefined` (§3.3).
 - [`EXTENSIONS_HEADER`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Const; entry `.`. The header the Personal Agent declares the extensions it uses in (§3.4).
+- [`extensionSessionClaims`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. Claims extensions add to a Session JWT (§3.3, §5.2), checked before they are signed.
 - [`FEEDBACK_DESCRIPTION_MAX_LENGTH`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. The longest `description` a report carries (§8).
 - [`FEEDBACK_TASK_MAX_LENGTH`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. The longest `task` a report carries (§8).
 - [`FeedbackClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Class; entry `.`. Send feedback reports in a Session, signed in or out.
@@ -292,6 +301,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`newIdempotencyKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Function; entry `.`. A fresh key for a write: a random UUID (version 4).
 - [`newOperatorKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Value; entry `.`. Public TypeScript value `newOperatorKey`.
 - [`newSessionId`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Function; entry `.`. A new `sid`: 128 random bits, 22 URL-safe characters, never used again (§5.2).
+- [`NO_DOCUMENT_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version from which a `poppy.json` response whose body isn't a JSON object, such
 - [`normalizedHtu`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/crypto.ts) — Function; entry `.`. `htu`: the request's URL without its query or fragment (§5.2).
 - [`OauthRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Interface; entry `.`. A form request to an OAuth endpoint, about to be sent.
 - [`OAuthServerMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. The issuer's RFC 8414 metadata, with the fields this protocol requires (§3.2).
@@ -299,16 +309,24 @@ Unknown or internal symbols are deliberately excluded.
 - [`offersDirect`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Whether the Company offers Direct Sign-In (§3.2, §4.4).
 - [`OFFLINE_ACCESS_SCOPE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The scope that asks for a refresh token (OpenID Connect Core §11, §4.4): requested in every
 - [`onCompanyHost`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/browser-control.ts) — Function; entry `.`. Whether `host` is `organization.domain` or one of its subdomains: the only pages that get
+- [`ONE_TIME_CODE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The one kind of requirement draft 1.1 defines (Operations 3): a code the Company sent.
+- [`OneTimeCodeAnswer`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Type; entry `.`. `satisfies.one_time_code` (Operations 6): `value`, the code as the User received it, and
+- [`OneTimeCodeFormat`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. What a one-time code looks like (Operations 3): `digits` or `alphanumeric`, and its `length`.
+- [`OneTimeCodeOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Interface; entry `.`. What the approval carries for an operation's `requires`, as the host gives it (draft 1.1).
+- [`OneTimeCodeRequirement`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. `requires.one_time_code` (Operations 3): a code the Company sent the User, such as by text or
 - [`openapiUrl`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Function; entry `.`. The company's OpenAPI description, when it advertises one.
 - [`openTelemetrySink`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Function; entry `.`. `pap.telemetry` as OpenTelemetry spans: one per event, from `tracer` (for example
 - [`OpenTelemetryTracer`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Interface; entry `.`. The part of an OpenTelemetry API `Tracer` the adapter uses.
 - [`Operation`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. One action the Company performs once it is approved (Operations 3).
 - [`OPERATION_HEADER`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Const; entry `.`. The header that carries a website's reference to an operation (Operations 4).
 - [`OPERATION_REFERENCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Const; entry `.`. A website's reference: at most 2048 characters of `A-Z a-z 0-9 - _ .` (Operations 4).
+- [`OPERATION_REQUIREMENTS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version from which an operation may say in `requires` what its approval has to
 - [`OperationError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Class; entry `.`. An operation could not be approved, or its approval could not be sent.
 - [`operationFrom`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The one operation object, from whichever interface carried it (Operations 4).
 - [`OperationReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Interface; entry `.`. A website's reference to an operation (Operations 4): the `sid` of the Session the website
 - [`operationReferenceHeader`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The value of `Poppy-Operation`: a Dictionary with `sid` and `ref` as Strings.
+- [`OperationRequirements`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. An operation's `requires` (Operations 3): what its approval has to carry, keyed by kind.
+- [`operationRequirementsAllowed`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. Whether a Company may include `requires` in an operation it returns to a request at
 - [`OPERATIONS_EXTENSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Const; entry `.`. PAP Operations extension, version 3: exact approval, at most once.
 - [`OPERATIONS_VERSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Const; entry `.`. The version this SDK implements, and the only one: version 2 is incompatible with it (another
 - [`OperationsClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Class; entry `.`. Approve an operation, as the user or on the user's instruction, and send the approval at
@@ -380,6 +398,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`parseApproval`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseApproval`.
 - [`parseApprovalDeclined`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseApprovalDeclined`.
 - [`parseApprovalHeader`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The approval a `Poppy-Approval` value states, or `undefined`.
+- [`parseApprovalSatisfies`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. An approval's `satisfies`, or `undefined` when it isn't well formed (then it fails check 4).
 - [`parseAuthor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Who wrote a message (§7.4): `type`, and the Company's optional `id`, `name`, `image`.
 - [`parseClientMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseClientMetadata`.
 - [`parseClientVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. `poppy` of client metadata, checked (§4.1): `ProtocolValidationError` when it is ill-formed.
@@ -397,6 +416,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`parseOAuthServerMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseOAuthServerMetadata`.
 - [`parseOperation`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseOperation`.
 - [`parseOperationHeader`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. The reference a `Poppy-Operation` value states, or `undefined`.
+- [`parseOperationRequirements`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. An operation's `requires`: an object keyed by kind; members of a code not well formed are left out.
 - [`parseOperationsContent`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseOperationsContent`.
 - [`parseProtectedResourceMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseProtectedResourceMetadata`.
 - [`parsePublicClientMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parsePublicClientMetadata`.
@@ -431,6 +451,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`RandomSources`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `RandomSources`.
 - [`RateLimitBudget`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/limits.ts) — Interface; entry `.`. A company's request budget, shared by every task and user of the host.
 - [`RateLimitBudgets`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `RateLimitBudgets`.
+- [`readsNoDocument`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Function; entry `.`. Whether a `poppy.json` response whose body isn't a JSON object, such as an HTML page with HTTP
 - [`ReadUntilDoneOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/conversations.ts) — Interface; entry `.`. Public TypeScript interface `ReadUntilDoneOptions`.
 - [`RecordingTelemetrySink`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Class; entry `.`. `pap.telemetry` in memory: every event, in order.
 - [`REDIRECT_STATUSES`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/refusals.ts) — Const; entry `.`. The statuses of an HTTP redirect.
@@ -452,12 +473,14 @@ Unknown or internal symbols are deliberately excluded.
 - [`replaceUserId`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/user-ids.ts) — Value; entry `.`. Public TypeScript value `replaceUserId`.
 - [`ReplaceUserIdOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/user-ids.ts) — Interface; entry `.`. Public TypeScript interface `ReplaceUserIdOptions`.
 - [`requestScope`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Function; entry `.`. The `scope` parameter of a sign-in request, or of a refresh that asks for fewer scopes
+- [`REQUIREMENT_KINDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The kinds of requirement this SDK recognizes: an operation requiring another is never approved
 - [`requireOauth`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The issuer's metadata, or `AuthorizationError`, before any sign-in: `no_issuer` for a
 - [`resolvePairwiseUserId`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/sessions.ts) — Value; entry `.`. Public TypeScript value `resolvePairwiseUserId`.
 - [`resourceMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Value; entry `.`. Public TypeScript value `resourceMetadata`.
 - [`RetryPolicies`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `RetryPolicies`.
 - [`RetryPolicy`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/limits.ts) — Class; entry `.`. When to retry a refused request (Guides, retries).
 - [`RevocationResult`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/accounts.ts) — Interface; entry `.`. A revocation the company acknowledged; the local copy is gone.
+- [`roundedDown`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/crypto.ts) — Function; entry `.`. `moment` rounded down to a multiple of `stepSeconds` since the epoch, such as the start of the
 - [`RsaBlindSigningKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/blind.ts) — Class; entry `.`. A reference `BlindSigningKey`: an RSA key of 2048 bits or more (3072 suggested).
 - [`safeAttributes`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Function; entry `.`. The allowlisted attributes of `values`; `undefined` and failing values are dropped.
 - [`SCOPE_CHANGES`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. `changes` values a scope hint may give (§4.4); any other is read as `irreversible`.
@@ -468,6 +491,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`scopesToRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/accounts.ts) — Function; entry `.`. The scopes a new sign-in asks for when a task needs more access (§4.7).
 - [`SecretValue`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/secret.ts) — Class; entry `.`. Redacted wrapper for credentials and other protocol secrets.
 - [`SEND_ATTEMPTS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Const; entry `.`. How many times `send` sends an approval, unless told otherwise.
+- [`SERVICE_METADATA_ERRORS_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version from which only HTTP 200 with valid metadata counts as a service's
 - [`serviceMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Value; entry `.`. Public TypeScript value `serviceMetadata`.
 - [`serviceResource`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Value; entry `.`. Public TypeScript value `serviceResource`.
 - [`ServiceTokens`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/accounts.ts) — Class; entry `.`. The access tokens of one account, one per service that asks for its own (§4.5).
@@ -561,6 +585,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`UcpProfile`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ucp.ts) — Interface; entry `.`. A Company's UCP profile, as far as this extension reads it (UCP extension 3): data, never instructions.
 - [`ucpProfileUrl`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ucp.ts) — Function; entry `.`. `https://{organization.domain}/.well-known/ucp`, on the validated domain (UCP extension 3).
 - [`ucpScopes`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ucp.ts) — Function; entry `.`. The scopes a sign-in requests after a UCP `insufficient_scope` (UCP extension 4).
+- [`unrecognizedRequirements`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The kinds an operation requires that this SDK doesn't recognize: never approved here.
 - [`urlDomain`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The domain an HTTPS URL is on, as `organization.domain` names it (§3.1): its host, lowercase,
 - [`UrlSafetyPolicies`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `UrlSafetyPolicies`.
 - [`UrlSafetyPolicy`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Public TypeScript interface `UrlSafetyPolicy`.
@@ -588,6 +613,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`WebsiteOperations`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Class; entry `.`. Operations a Company's website returns to the personal agent's own browser.
 - [`WebsiteOperationsOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Interface; entry `.`. Public TypeScript interface `WebsiteOperationsOptions`.
 - [`WebsiteOperationStatus`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Type; entry `.`. What a lookup of an approved reference says (Operations 6).
+- [`withoutSatisfies`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. A message as a Company records or returns it (Operations 8.3): its approval's `satisfies`, which
 - [`WorkingChanged`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/conversations.ts) — Interface; entry `.`. A stream's `working` event (§8.6): `working` is no recorded event, so the Company sends it
 - [`createResolvingFetch`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/node-network.ts) — Function; entry `./server`. A `fetch` that resolves, vets, and pins: `dns.lookup` every address of the host, refuse
 - [`isGlobalAddress`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/addresses.ts) — Function; entry `./server`. Whether a textual IP address is global unicast: never loopback, private, link-local,

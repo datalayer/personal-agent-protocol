@@ -17,13 +17,13 @@ This page is versioned with the SDK: it describes **SDK 1.0.4**.
 
 ## Pre-release: upstream's draft 1.1
 
-The pre-release **1.1.0a4** (npm `1.1.0-alpha.4`) adds what upstream's **unpublished draft 1.1** adds
-to 1.0 (upstream commit `d607f4e`, 2026-12-04). The draft may change until upstream publishes 1.1, and
+The pre-release **1.1.0a5** (npm `1.1.0-alpha.5`) adds what upstream's **unpublished draft 1.1** adds
+to 1.0 (upstream commit `1eef4ec`, 2026-12-19). The draft may change until upstream publishes 1.1, and
 so may this pre-release: the stable release stays 1.0.4, which `pip install personal-agent-protocol` and
 `npm install @datalayer/personal-agent-protocol` give. To try the pre-release, name it:
 
 ```bash
-pip install personal-agent-protocol==1.1.0a4
+pip install personal-agent-protocol==1.1.0a5
 npm install @datalayer/personal-agent-protocol@alpha
 ```
 
@@ -43,6 +43,11 @@ In the pre-release 1.0 as published stays the default on the wire (`Poppy-Versio
 | The versions every install implements, in the agent's client metadata (4.1) | `client_versions(...)` as `poppy`; a company reads `ClientMetadata.poppy` (`implements`, `keeps_any`) from `AgentIdentityClient.fetch_metadata(..., fresh=True)` | `clientVersions`; `clientImplements`, `keepsAnyVersion`, `fetchMetadata(..., { fresh: true })` | not listed |
 | Terms of service on `apis` and `agent.protocols` entries (3.1) | `CompanyConfig.tos_uris` (`agent`, `openapi`, `mcp`); an agent reads `tos_uri` and `ApiDescriptor.terms_of_service` | `tosUris`; `termsOfService` | none |
 | A company's logo, recommended (3.1), and the placeholder an agent draws without one (guides) | `CompanyConfig.logo_uri`; `Organization.monogram` | `logoUri`; `organizationMonogram` | no logo |
+| Extension claims in the Session JWT (3.3, 5.2), for a declared extension at a Session that names 1.1 | `session_headers(..., extension_claims=)`, `SessionHttpClient.request(..., extension_claims=)`; a company reads `VerifiedSessionJwt.extension_claims`, `claims_of` | `extensionClaims`; `sessionClaimsOf` | none sent |
+| One-time codes in operations (Operations 3, 6, 8.1): `requires` and `satisfies` | `ask_user(..., one_time_code=, resend_code=)`, `approve_as_agent(..., one_time_code=)`; a company uses `operation_requirements_allowed`, `check_one_time_code`, `without_satisfies` | `oneTimeCode`, `resendCode`; `operationRequirementsAllowed`, `checkOneTimeCode`, `withoutSatisfies` | no code |
+| A `poppy.json` body that isn't a JSON object means no document (3) | `protocol_versions=("1.1",)` on `DiscoveryClient`: `no_discovery_document` | `protocolVersions: ["1.1"]` | `invalid_json` and the like |
+| No signed-in call after a failed service metadata fetch (4.5) | a company whose negotiated version is 1.1: `service_metadata_unavailable` | the same | metadata absent |
+| A delegation `iat` rounded down (5.2) | `DelegatedSessionSigner(..., delegation_iat_rounding=timedelta(hours=1), delegation_lifetime=timedelta(hours=2))` | `delegationIatRoundingSeconds: 3600`, `delegationLifetimeSeconds: 7200` | the signing time |
 
 `tos_uri` and the agent's `poppy` are fields a 1.0 peer ignores (spec 3.1, 3.3), so a company publishes
 the terms it is given in every document from 1.0, and an agent lists its versions whatever a company
@@ -51,7 +56,7 @@ the other's version defines (spec 3.4), so `feedback.tasks` and reports by `task
 company that serves 1.1 and an agent that names it. A request that names 1.1 at a company that serves
 1.0 is compatible, and is handled as 1.0 defines.
 
-| Draft version | `DRAFT_PROTOCOL_VERSION` = `1.1` (`DRAFT_PROTOCOL_REVISION` = `2026-12-04`) | `DRAFT_PROTOCOL_VERSION` = `"1.1"` (`DRAFT_PROTOCOL_REVISION` = `"2026-12-04"`) |
+| Draft version | `DRAFT_PROTOCOL_VERSION` = `1.1` (`DRAFT_PROTOCOL_REVISION` = `2026-12-19`) | `DRAFT_PROTOCOL_VERSION` = `"1.1"` (`DRAFT_PROTOCOL_REVISION` = `"2026-12-19"`) |
 | --- | --- | --- |
 | Published version | `PUBLISHED_PROTOCOL_VERSION` = `1.0` (`PUBLISHED_PROTOCOL_REVISION` = `2026-11-14`) | `PUBLISHED_PROTOCOL_VERSION` = `"1.0"` (`PUBLISHED_PROTOCOL_REVISION` = `"2026-11-14"`) |
 
@@ -74,6 +79,7 @@ profile, never picked up from an unattended fetch.
 
 | SDK (PyPI and npm) | PAP profile | Specification revision | Operations | Breaking changes |
 | --- | --- | --- | --- | --- |
+| `1.1.0a5` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.5`, dist-tag `alpha`) with upstream's draft 1.1 through `1eef4ec`: extension claims in the Session JWT, one-time codes in operations, a `poppy.json` that isn't a JSON object read as no document, no signed-in call after a failed service metadata fetch, and a delegation `iat` rounded down; each addition off until turned on |
 | `1.1.0a4` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.4`, dist-tag `alpha`), the same protocol and SDKs as 1.1.0a3; the case deck "Your Application, a Company" is titled "Your Agent, a Company" |
 | `1.1.0a3` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.3`, dist-tag `alpha`), the same code as 1.1.0a2, published again |
 | `1.1.0a2` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.2`, dist-tag `alpha`) with upstream's draft 1.1 through `d607f4e`: an agent's versions in its client metadata, terms of service on `apis` and `agent.protocols` entries, a recommended company logo and the placeholder without one; the conformance suite reads a refused assertion at a company with `auth.disabled` as inconclusive and sends DPoP proofs on its assertion probes; each addition off until turned on |

@@ -9,8 +9,11 @@ import { DiscoveryError, ProtocolValidationError } from "./errors.js";
 import { readBoundedBytes, withinDeadline, type CacheBounds } from "./limits.js";
 import { parseJsonStrict } from "./json.js";
 import {
+  NO_DOCUMENT_SINCE,
+  SERVICE_METADATA_ERRORS_SINCE,
   chooseProtocolVersion,
   chosenVersion,
+  companySessionVersion,
   implementedProtocolVersions,
   companyIssuer,
   companyResource,
@@ -23,6 +26,7 @@ import {
   protectedResourceMetadataUrl,
   splitDomain,
   urlDomain,
+  versionDefines,
   type DiscoveredCompany,
   type DiscoveryDocument,
   type ApiDescriptor,
@@ -137,25 +141,59 @@ async function readJson(
   initialUrl: URL,
   options: ReadOptions,
   followRedirects = true,
+  document = false,
 ): Promise<Fetched> {
   const key = `pap.metadata:${initialUrl.toString()}`;
   const cached = await options.cache.get(key);
-  if (cached !== undefined) return { value: cached.value, finalUrl: new URL(cached.finalUrl) };
-  const fetched = await fetchJson(initialUrl, options, followRedirects);
+  if (cached !== undefined) {
+    // A copy another reader kept, at 1.0, may be no JSON object: from 1.1 that is no document,
+    // read from the cache or not.
+    if (document && (typeof cached.value !== "object" || cached.value === null || Array.isArray(cached.value))) {
+      throw new DiscoveryError(
+        "no_discovery_document",
+        "The response is not a JSON object: the domain has no poppy.json",
+        { statusCode: 200 },
+      );
+    }
+    return { value: cached.value, finalUrl: new URL(cached.finalUrl) };
+  }
+  const fetched = await fetchJson(initialUrl, options, followRedirects, document);
   await options.cache.put(key, fetched.value, fetched.finalUrl.toString(), fetched.headers);
   return fetched;
 }
 
+/**
+ * A JSON response. With `document` (`poppy.json` from 1.1, §3), a body that isn't a JSON object
+ * is `no_discovery_document`, whatever its media type: the domain has no document. A JSON object
+ * is still read only as `application/json`.
+ */
 async function fetchJson(
   initialUrl: URL,
   options: ReadOptions,
   followRedirects = true,
+  document = false,
 ): Promise<Fetched & { readonly headers: Headers }> {
   const { bytes, finalUrl, headers } = await fetchBytes(initialUrl, options, {
     accept: "application/json",
     maxBytes: options.maxResponseBytes,
     followRedirects,
   });
+  if (document) {
+    let parsed: unknown;
+    try {
+      parsed = parseJsonStrict(new TextDecoder("utf-8", { fatal: false }).decode(bytes));
+    } catch (cause) {
+      if (cause instanceof ProtocolValidationError && cause.code !== "invalid_json") throw cause;
+      parsed = undefined;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new DiscoveryError(
+        "no_discovery_document",
+        "The response is not a JSON object: the domain has no poppy.json",
+        { statusCode: 200 },
+      );
+    }
+  }
   const contentType = headers.get("content-type")?.split(";", 1)[0]?.trim();
   if (contentType !== "application/json" && contentType !== "application/poppy+json") {
     throw new DiscoveryError("invalid_content_type", "Discovery response must be JSON");
@@ -356,7 +394,7 @@ async function discover(domain: string, options: DiscoveryOptions): Promise<Disc
   const { read } = readOptions(options);
   const poppyUrl = new URL(`https://${requestedDomain}/.well-known/poppy.json`);
   if (options.fresh) await read.cache.delete(`pap.metadata:${poppyUrl.toString()}`);
-  const discovery = await readJson(poppyUrl, read);
+  const discovery = await readJson(poppyUrl, read, true, readsNoDocument(options.protocolVersions));
   // A redirect may change host, but only a document at the well-known path itself, with
   // no query, speaks for a domain: not an upload elsewhere on it (§3, §9.3).
   if (discovery.finalUrl.pathname !== "/.well-known/poppy.json" || discovery.finalUrl.search) {
@@ -444,6 +482,18 @@ async function discover(domain: string, options: DiscoveryOptions): Promise<Disc
     oauthMetadata,
     implementedVersions,
   };
+}
+
+/**
+ * Whether a `poppy.json` response whose body isn't a JSON object, such as an HTML page with HTTP
+ * 200, means the domain has no document (§3, from 1.1): `no_discovery_document`, as a 404 says.
+ * On when the Personal Agent names a version that defines it, such as `DRAFT_PROTOCOL_VERSION`; at
+ * 1.0 such a body is `invalid_content_type` or `invalid_json`, as before.
+ */
+export function readsNoDocument(protocolVersions?: Iterable<string>): boolean {
+  return [...implementedProtocolVersions(protocolVersions)].some((version) =>
+    versionDefines(version, NO_DOCUMENT_SINCE),
+  );
 }
 
 function chosenOf(raw: Record<string, unknown>, implemented: ReadonlySet<string>): string | undefined {
@@ -588,12 +638,20 @@ export async function resourceMetadata(
   url: string,
   options: DiscoveryOptions & { readonly fresh?: boolean } = {},
 ): Promise<ProtectedResourceMetadata | undefined> {
-  const { read } = readOptions(options);
+  const metadata = await anyResourceMetadata(url, readOptions(options).read, options.fresh === true);
+  return metadata?.resource === url ? metadata : undefined;
+}
+
+/** The metadata at the URL RFC 9728 §3.1 derives from `url`, whatever its `resource`; `undefined` for a 404. */
+async function anyResourceMetadata(
+  url: string,
+  read: ReadOptions,
+  fresh: boolean,
+): Promise<ProtectedResourceMetadata | undefined> {
   const metadataAddress = protectedResourceMetadataUrl(url);
-  if (options.fresh === true) await read.cache.delete(`pap.metadata:${metadataAddress}`);
+  if (fresh) await read.cache.delete(`pap.metadata:${metadataAddress}`);
   try {
-    const metadata = parseResourceMetadata((await readJson(new URL(metadataAddress), read)).value);
-    return metadata.resource === url ? metadata : undefined;
+    return parseResourceMetadata((await readJson(new URL(metadataAddress), read)).value);
   } catch (cause) {
     if (cause instanceof DiscoveryError && cause.code === "http_error" && cause.statusCode === 404) {
       return undefined;
@@ -618,13 +676,36 @@ export async function serviceResource(
   return (await serviceMetadata(company, url, options))?.resource;
 }
 
-/** The metadata of a service that accepts only tokens issued for it, or `undefined` (§4.5). */
+/**
+ * The metadata of a service that accepts only tokens issued for it, or `undefined` (§4.5).
+ *
+ * From 1.1, when the agent uses the Company at a version that defines it
+ * (`companySessionVersion`, `SERVICE_METADATA_ERRORS_SINCE`), metadata whose `resource` is
+ * neither `url` nor `https://{organization.domain}` is `service_metadata_unavailable`, as a
+ * timeout, another error status or invalid metadata already are: the agent doesn't call the
+ * service signed in until a later fetch succeeds, so the copy is not kept. At 1.0 such metadata
+ * is treated as absent. A 404, or the domain's own metadata, is absent at every version: the
+ * default token works there.
+ */
 export async function serviceMetadata(
   company: DiscoveredCompany,
   url: string,
   options: DiscoveryOptions & { readonly fresh?: boolean } = {},
 ): Promise<ProtectedResourceMetadata | undefined> {
-  const metadata = await resourceMetadata(url, options);
+  let metadata: ProtectedResourceMetadata | undefined;
+  if (!versionDefines(companySessionVersion(company), SERVICE_METADATA_ERRORS_SINCE)) {
+    metadata = await resourceMetadata(url, options);
+  } else {
+    const { read } = readOptions(options);
+    metadata = await anyResourceMetadata(url, read, options.fresh === true);
+    if (metadata !== undefined && metadata.resource !== url && metadata.resource !== companyResource(company)) {
+      await read.cache.delete(`pap.metadata:${protectedResourceMetadataUrl(url)}`);
+      throw new DiscoveryError(
+        "service_metadata_unavailable",
+        "The service's protected resource metadata names another resource: it is not called signed in until a later fetch succeeds",
+      );
+    }
+  }
   if (metadata === undefined || metadata.resource === companyResource(company)) return undefined;
   const issuer = companyIssuer(company);
   if (issuer === undefined || !metadata.authorization_servers.includes(issuer)) {

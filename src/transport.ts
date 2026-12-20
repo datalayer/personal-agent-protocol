@@ -19,7 +19,7 @@
 import type { ReactorPlatformView } from "@datalayer/reactor";
 
 import { TransportError } from "./errors.js";
-import { formatExtensionsHeader } from "./extensions.js";
+import { extensionSessionClaims, formatExtensionsHeader } from "./extensions.js";
 import { parseJsonStrict } from "./json.js";
 import { budgetKey, parseRetryAfter, RetryPolicy } from "./limits.js";
 import { SIGNATURE_AGENT_HEADER, SIGNATURE_HEADER, SIGNATURE_INPUT_HEADER } from "./operator-signatures.js";
@@ -134,9 +134,19 @@ export async function sessionHeaders(
     readonly session: PapSession;
     readonly token?: AccessToken | undefined;
     readonly dpopNonce?: string | undefined;
+    /**
+     * Draft 1.1 (§3.3): claims for the Session JWT, checked by `extensionSessionClaims`: only in a
+     * Session at 1.1 or later, each named `{extension}/{claim}` for an extension the request
+     * declares.
+     */
+    readonly extensionClaims?: Readonly<Record<string, unknown>> | undefined;
   },
 ): Promise<Record<string, string>> {
   const { session, token, dpopNonce } = options;
+  const extensionClaims = extensionSessionClaims(options.extensionClaims ?? {}, {
+    extensions: session.extensions,
+    protocolVersion: session.protocolVersion,
+  });
   const signer = firstContribution(reactor, SessionSigners, "session signer");
   const jwt = await signer.sign({
     method: method.toUpperCase(),
@@ -148,6 +158,7 @@ export async function sessionHeaders(
     sub: session.sub,
     ...(session.agentId === undefined ? {} : { agentId: session.agentId }),
     ...(token === undefined ? {} : { accessToken: token.accessToken }),
+    ...(Object.keys(extensionClaims).length === 0 ? {} : { extensionClaims }),
   });
   // The Session header and, with it, the version the Session uses the Company at (§3.4).
   const headers: Record<string, string> = {
@@ -198,6 +209,8 @@ export interface SessionFetchRequestOptions {
   /** Replayable request body. Streaming bodies are intentionally unsupported. */
   readonly body?: string;
   readonly signal?: AbortSignal;
+  /** Draft 1.1 (§3.3): claims for each attempt's Session JWT, as `sessionHeaders` checks them. */
+  readonly extensionClaims?: Readonly<Record<string, unknown>>;
 }
 
 /** Send requests with the Session header; a redirect is refused, never followed (§3). */

@@ -29,7 +29,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from .models import ExtensionDescriptor
+from .errors import ProofError
+from .models import EXTENSION_CLAIMS_SINCE, ExtensionDescriptor, version_defines
 
 #: The header the Personal Agent declares the extensions it uses in (§3.4).
 EXTENSIONS_HEADER = "Poppy-Extensions"
@@ -102,6 +103,71 @@ def format_extensions_header(extensions: Mapping[str, str]) -> str | None:
         if name not in RECOGNIZED_FROM_THE_REQUEST and extension_name_kind(name) != "invalid"
     ]
     return ", ".join(items) if items else None
+
+
+def declared_extensions(extensions: Mapping[str, str]) -> frozenset[str]:
+    """The extensions a request declares in `Poppy-Extensions` (§3.4): those of the Session,
+    except the ones the company recognizes from the request itself."""
+
+    return frozenset(
+        name
+        for name in extensions
+        if name not in RECOGNIZED_FROM_THE_REQUEST and extension_name_kind(name) != "invalid"
+    )
+
+
+def claim_extension(name: str) -> str | None:
+    """The extension a Session JWT claim belongs to (§3.3, from 1.1): the name before its
+    last `/` when that is an extension's name, such as `example.com/gift-wrap` for
+    `example.com/gift-wrap/order`; `None` for the protocol's own plain claim names."""
+
+    extension, slash, claim = name.rpartition("/")
+    if not slash or not claim or extension_name_kind(extension) == "invalid":
+        return None
+    return extension
+
+
+def extension_session_claims(
+    claims: Mapping[str, object],
+    *,
+    extensions: Mapping[str, str],
+    protocol_version: str,
+) -> dict[str, object]:
+    """Claims extensions add to a Session JWT (§3.3, §5.2), checked before they are signed.
+
+    Only from 1.1 (`EXTENSION_CLAIMS_SINCE`): at 1.0 any is `extension_claims_not_defined`.
+    Each claim is named `{extension}/{claim}`, so it collides with no other extension's
+    claims and none of the protocol's, which have plain names; and its extension is one
+    the request declares (`declared_extensions` of the Session's), else
+    `extension_not_declared`. What a claim holds is the extension's, and like the Session
+    JWT's own claims it MUST NOT carry personal information or a value that could link the
+    User's Sessions under different User IDs or at different Companies: the SDK can't
+    tell, so the extension that defines the claim decides.
+    """
+
+    if not claims:
+        return {}
+    if not version_defines(protocol_version, EXTENSION_CLAIMS_SINCE):
+        raise ProofError(
+            "extension_claims_not_defined",
+            f"Extension claims in the Session JWT are defined from {EXTENSION_CLAIMS_SINCE}",
+        )
+    declared = declared_extensions(extensions)
+    checked: dict[str, object] = {}
+    for name, value in claims.items():
+        extension = claim_extension(name)
+        if extension is None:
+            raise ProofError(
+                "invalid_extension_claim",
+                "An extension's claim is named {extension}/{claim}",
+            )
+        if extension not in declared:
+            raise ProofError(
+                "extension_not_declared",
+                "An extension's claims go only in requests that declare the extension",
+            )
+        checked[name] = value
+    return checked
 
 
 _SF_STRING = re.compile(r'"((?:[\x20\x21\x23-\x5B\x5D-\x7E]|\\["\\])*)"')

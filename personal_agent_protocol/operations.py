@@ -388,9 +388,11 @@ def parse_approval_header(value: str | None) -> Approval | None:
         if "one_time_code" in members:
             # `one_time_code="…";source="user"`, or `one_time_code;resend` (draft 1.1).
             code, parameters = members["one_time_code"], dictionary.parameters["one_time_code"]
-            if code is True and parameters.get("resend") is True:
+            # An answer that is both, or a resend that names a source, is malformed, as the
+            # same answer in JSON is: it is left out, so check 4 fails on it.
+            if code is True and parameters.get("resend") is True and "source" not in parameters:
                 satisfies = {"one_time_code": {"resend": True}}
-            elif isinstance(code, str):
+            elif isinstance(code, str) and "resend" not in parameters:
                 satisfies = {"one_time_code": {"value": code, "source": parameters.get("source")}}
         return Approval.model_validate(
             {
@@ -1133,6 +1135,7 @@ class OperationsClient:
 
         if attempts < 1:
             raise ValueError("attempts must be positive")
+        self._refuse_rejected_code(approval)
         uncertain = False
         retry_after: str | None = None
         for attempt in range(attempts):
@@ -1153,6 +1156,18 @@ class OperationsClient:
                 break
         return ApprovalSent("unknown", retry_after=retry_after)
 
+    def _refuse_rejected_code(self, approval: Approval) -> None:
+        """A saved approval whose code the Company rejected is not sent again (Operations 6)."""
+
+        code = approval.satisfies.one_time_code if approval.satisfies is not None else None
+        if code is None or not code.value:
+            return
+        digest = _code_digest(approval.operation_id, approval.revision, code.value)
+        if digest in self._rejected_codes:
+            raise OperationError(
+                "code_rejected", "The Company rejected this code: ask the User for it again"
+            )
+
     def _sent(self, answer: Any, approval: Approval, *, uncertain: bool) -> ApprovalSent[Any]:
         declined = getattr(answer, "declined", None)
         if isinstance(declined, ApprovalDeclined):
@@ -1166,7 +1181,8 @@ class OperationsClient:
             self._rejected_codes.add(
                 _code_digest(approval.operation_id, approval.revision, code.value)
             )
-            return ApprovalSent("code_rejected", operation=operation)
+            # The User is asked again: the agent approves no other code on its own.
+            return ApprovalSent("code_rejected", operation=operation, ask_user=True)
         if operation.revision == approval.revision:
             # Answering an approval with the revision it names would loop for ever.
             raise OperationError(

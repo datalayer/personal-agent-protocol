@@ -38,7 +38,10 @@ addition off until a caller turns it on.
   code is given for an operation that requires none (`no_code_required`), and when the code was
   rejected before (`code_rejected`). The same revision back after a code is
   `ApprovalSent("code_rejected")` with the operation and its `attempts_remaining`; the code is
-  never sent again. A company uses `operation_requirements_allowed(version)`
+  never sent again, by a new approval or by sending the saved one, and the operation becomes
+  the User's to approve (`ask_user`): the agent approves no other code on its own. In the
+  `Poppy-Approval` header, a code that also asks for a resend, or a resend that names a source,
+  is left out as malformed. A company uses `operation_requirements_allowed(version)`
   (`operationRequirementsAllowed`) to include `requires` only from 1.1,
   `check_one_time_code(approval, sent)` (`checkOneTimeCode`, in constant time) for check 4, and
   `without_satisfies(message)` (`withoutSatisfies`) to keep codes out of what it records; the

@@ -166,7 +166,9 @@ if (sent.status === "code_rejected") showAgain(sent.operation?.requires?.one_tim
 the SDK doesn't know (`unsupported_requirement`: tell the user to finish another
 way), when no code is given (`one_time_code_required`), when a code is given for
 an operation that requires none (`no_code_required`), and when the same code was
-rejected before (`code_rejected`). `hint` and `format` only help show an input:
+rejected before (`code_rejected`). After a rejection, `send` refuses the saved
+approval the same way, and the operation is the user's to approve: the agent
+does not approve another code on its own. `hint` and `format` only help show an input:
 the SDK never rejects or changes a code because of them. `approve_as_agent`
 takes `one_time_code=` (`oneTimeCode`) too, with `source` `agent`, for a code
 the host read from the user's texts or email; the host determines that the code

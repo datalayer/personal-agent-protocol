@@ -340,6 +340,35 @@ async def test_a_body_that_is_no_json_object_means_no_document_at_11(
 
 
 @pytest.mark.asyncio
+async def test_a_cached_copy_that_is_no_json_object_means_no_document_at_11() -> None:
+    # A reader at 1.0 kept the array before refusing it; a reader at 1.1 on the same cache
+    # reads it as no document, as it would from the network.
+    world = World()
+    calls = 0
+
+    async def site(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        nonlocal calls
+        calls += 1
+        headers = [(b"content-type", b"application/json"), (b"cache-control", b"max-age=600")]
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+        await send({"type": "http.response.body", "body": b"[1, 2]"})
+
+    world.network.add("array.example", site)
+    with pytest.raises((DiscoveryError, ProtocolValidationError)) as as_10:
+        await DiscoveryClient(reactor=world.reactor, http_client=world.http).discover(
+            "array.example"
+        )
+    assert as_10.value.code == "invalid_discovery_document"
+    agent = DiscoveryClient(
+        reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",)
+    )
+    with pytest.raises(DiscoveryError) as as_11:
+        await agent.discover("array.example")
+    assert (as_11.value.code, as_11.value.status_code) == ("no_discovery_document", 200)
+    assert calls == 1  # the second read came from the cache
+
+
+@pytest.mark.asyncio
 async def test_a_json_object_is_still_read_only_as_json_at_11() -> None:
     world = World()
     world.network.add("plain.example", _site(b'{"protocol_version": "1.1"}', "text/plain"))
@@ -475,6 +504,16 @@ def test_the_approval_header_carries_a_code_and_a_resend() -> None:
     assert parsed.satisfies.one_time_code is not None and parsed.satisfies.one_time_code.resend
     # The code is a secret: not in the approval's repr.
     assert "482910" not in repr(with_code)
+    # A code that also asks for a resend, or a resend that names a source, is malformed, as
+    # it is in JSON: the answer is left out, never read as the valid one it resembles.
+    base = 'operation_id="vfy_3Hq8", revision="r1", approver="user", '
+    for malformed in (
+        'one_time_code="482910";source="user";resend',
+        'one_time_code;resend;source="user"',
+    ):
+        left_out = parse_approval_header(base + malformed)
+        assert left_out is not None and left_out.satisfies is None
+        assert check_one_time_code(left_out, "482910") == "missing"
 
 
 def test_a_satisfies_not_well_formed_is_left_out() -> None:
@@ -596,6 +635,13 @@ async def test_a_wrong_code_returns_the_same_revision_and_is_never_sent_again() 
 
     sent = await client.send(Script(Answer(same)), approval)
     assert sent.status == "code_rejected" and sent.operation is same
+    # The User is asked again: the agent approves no other code on its own.
+    assert sent.ask_user and operation.operation_id in client.user_only
+    # The saved approval is not sent again either: the request is never made.
+    never = Script(Answer(same))
+    with pytest.raises(OperationError) as saved:
+        await client.send(never, approval)
+    assert saved.value.code == "code_rejected" and not never.sent
     assert sent.operation.requires.one_time_code.attempts_remaining == 2  # type: ignore[union-attr]
     with pytest.raises(OperationError) as again:
         await client.ask_user(operation, organization=SHOP, tenant_id="t", one_time_code="111111")

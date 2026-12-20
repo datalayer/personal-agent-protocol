@@ -274,6 +274,29 @@ test("a body that is no JSON object means no document at 1.1", async () => {
   }
 });
 
+test("a cached copy that is no JSON object means no document at 1.1", async () => {
+  // A reader at 1.0 kept the array before refusing it; a reader at 1.1 on the same cache reads
+  // it as no document, as it would from the network.
+  let calls = 0;
+  const fetch = async () => {
+    calls += 1;
+    return new Response("[1, 2]", {
+      status: 200,
+      headers: { "content-type": "application/json", "cache-control": "max-age=600" },
+    });
+  };
+  const reactor = buildPapReactor({ fetch });
+  await assert.rejects(
+    discoverCompany("array.example", { reactor }),
+    (error) => error.code === "invalid_type",
+  );
+  await assert.rejects(
+    discoverCompany("array.example", { reactor, protocolVersions: ["1.1"] }),
+    (error) => error instanceof DiscoveryError && error.code === "no_discovery_document" && error.statusCode === 200,
+  );
+  assert.equal(calls, 1);
+});
+
 test("a JSON object is still read only as JSON at 1.1", async () => {
   await assert.rejects(
     discoverCompany("plain.example", { fetch: served('{"protocol_version": "1.1"}', "text/plain"), protocolVersions: ["1.1"] }),
@@ -399,6 +422,14 @@ test("the approval header carries a code and a resend", async () => {
   const resend = parseApproval({ ...withCode, satisfies: { one_time_code: { resend: true } } });
   assert.ok(approvalHeader(resend).endsWith(", one_time_code;resend"));
   assert.deepEqual(parseApprovalHeader(approvalHeader(resend)).satisfies, { one_time_code: { resend: true } });
+  // A code that also asks for a resend, or a resend that names a source, is malformed, as it is
+  // in JSON: the answer is left out, never read as the valid one it resembles.
+  const base = 'operation_id="vfy_3Hq8", revision="r1", approver="user", ';
+  for (const malformed of ['one_time_code="482910";source="user";resend', 'one_time_code;resend;source="user"']) {
+    const leftOut = parseApprovalHeader(base + malformed);
+    assert.equal(leftOut.satisfies, undefined);
+    assert.equal(checkOneTimeCode(leftOut, "482910"), "missing");
+  }
 });
 
 test("a satisfies not well formed is left out", () => {
@@ -470,6 +501,19 @@ test("a wrong code returns the same revision and is never sent again", async () 
   const same = coded({ attempts_remaining: 2 });
   const sent = await client.send(async () => ({ operation: same }), approval);
   assert.equal(sent.status, "code_rejected");
+  // The User is asked again: the agent approves no other code on its own.
+  assert.equal(sent.askUser, true);
+  assert.ok(client.userOnly.has(operation.operation_id));
+  // The saved approval is not sent again either: the request is never made.
+  let made = 0;
+  await assert.rejects(
+    client.send(async () => {
+      made += 1;
+      return { operation: same };
+    }, approval),
+    (error) => error.code === "code_rejected",
+  );
+  assert.equal(made, 0);
   assert.equal(sent.operation.requires.one_time_code.attempts_remaining, 2);
   await assert.rejects(
     client.askUser(operation, { organization: SHOP, tenantId: "t", oneTimeCode: "111111" }),

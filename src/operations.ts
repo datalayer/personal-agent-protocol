@@ -397,9 +397,11 @@ export function parseApprovalHeader(value: string | null | undefined): Approval 
       // `one_time_code="…";source="user"`, or `one_time_code;resend` (draft 1.1).
       const code = members.get("one_time_code");
       const parameters = dictionary.parameters.get("one_time_code") ?? new Map<string, unknown>();
-      if (code === true && parameters.get("resend") === true) {
+      // An answer that is both, or a resend that names a source, is malformed, as the same
+      // answer in JSON is: it is left out, so check 4 fails on it.
+      if (code === true && parameters.get("resend") === true && !parameters.has("source")) {
         satisfies = { one_time_code: { resend: true } };
-      } else if (typeof code === "string") {
+      } else if (typeof code === "string" && !parameters.has("resend")) {
         satisfies = { one_time_code: { value: code, source: parameters.get("source") } };
       }
     }
@@ -1129,6 +1131,14 @@ export class OperationsClient {
     attempts: number,
   ): Promise<ApprovalSent<T>> {
     if (!(attempts >= 1)) throw new RangeError("attempts must be positive");
+    // A saved approval whose code the Company rejected is not sent again (Operations 6).
+    const sentCode = approval.satisfies?.one_time_code?.value;
+    if (
+      sentCode !== undefined &&
+      this.#rejectedCodes.has(await codeDigest(approval.operation_id, approval.revision, sentCode))
+    ) {
+      throw new OperationError("code_rejected", "The Company rejected this code: ask the User for it again");
+    }
     let uncertain = false;
     let retryAfter: string | undefined;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -1171,7 +1181,8 @@ export class OperationsClient {
     if (operation.revision === approval.revision && code?.value !== undefined) {
       // Check 4 failed: the code is wrong. Never sent again (Operations 6).
       this.#rejectedCodes.add(await codeDigest(approval.operation_id, approval.revision, code.value));
-      return { status: "code_rejected", operation, askUser: false };
+      // The User is asked again: the agent approves no other code on its own.
+      return { status: "code_rejected", operation, askUser: true };
     }
     if (operation.revision === approval.revision) {
       // Answering an approval with the revision it names would loop for ever.

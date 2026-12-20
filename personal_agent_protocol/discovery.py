@@ -459,6 +459,14 @@ class DiscoveryClient:
         key = f"pap.metadata:{url}"
         cached = await self._cache.get(key)
         if cached is not None:
+            # A copy another reader kept, at 1.0, may be no JSON object: from 1.1 that is no
+            # document, read from the cache or not.
+            if document and not isinstance(cached.value, dict):
+                raise DiscoveryError(
+                    "no_discovery_document",
+                    "The response is not a JSON object: the domain has no poppy.json",
+                    status_code=200,
+                )
             return cached.value, httpx.URL(cached.final_url)
         value, final_url, headers = await self._fetch_json(
             url, follow_redirects=follow_redirects, document=document

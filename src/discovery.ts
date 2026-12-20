@@ -145,7 +145,18 @@ async function readJson(
 ): Promise<Fetched> {
   const key = `pap.metadata:${initialUrl.toString()}`;
   const cached = await options.cache.get(key);
-  if (cached !== undefined) return { value: cached.value, finalUrl: new URL(cached.finalUrl) };
+  if (cached !== undefined) {
+    // A copy another reader kept, at 1.0, may be no JSON object: from 1.1 that is no document,
+    // read from the cache or not.
+    if (document && (typeof cached.value !== "object" || cached.value === null || Array.isArray(cached.value))) {
+      throw new DiscoveryError(
+        "no_discovery_document",
+        "The response is not a JSON object: the domain has no poppy.json",
+        { statusCode: 200 },
+      );
+    }
+    return { value: cached.value, finalUrl: new URL(cached.finalUrl) };
+  }
   const fetched = await fetchJson(initialUrl, options, followRedirects, document);
   await options.cache.put(key, fetched.value, fetched.finalUrl.toString(), fetched.headers);
   return fetched;

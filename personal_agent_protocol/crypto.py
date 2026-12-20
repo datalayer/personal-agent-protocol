@@ -258,7 +258,8 @@ def session_jwt_claims(
     """A Session JWT's claims for one request (§5.2).
 
     Every claim but `agent_id`, and `ath` only when the request carries an access
-    token.
+    token; then any `extension_claims` (draft 1.1, §3.3), which never replace one of the
+    protocol's own.
     """
 
     if not SESSION_ID.fullmatch(request.sid):
@@ -282,7 +283,24 @@ def session_jwt_claims(
         claims["agent_id"] = request.agent_id
     if request.access_token is not None:
         claims["ath"] = token_hash(request.access_token)
+    for name, value in request.extension_claims.items():
+        if "/" not in name or name in claims:
+            raise ProofError(
+                "invalid_extension_claim", "An extension's claim is named {extension}/{claim}"
+            )
+        claims[name] = value
     return claims
+
+
+def rounded_down(moment: datetime, step: timedelta) -> datetime:
+    """`moment` rounded down to a multiple of `step` since the epoch, such as the start of
+    the hour: a delegation's `iat` that can't be matched to other logs (§5.2, draft 1.1)."""
+
+    seconds = int(step.total_seconds())
+    if seconds <= 0:
+        raise ValueError("step is at least a second")
+    stamp = int(moment.timestamp())
+    return datetime.fromtimestamp(stamp - stamp % seconds, timezone.utc)
 
 
 class DelegatedSessionSigner:
@@ -293,6 +311,13 @@ class DelegatedSessionSigner:
     by a new key and delegation `rotate_before` its expiry: a JWT is never signed
     after its delegation's `exp`. A key is never shared by two User IDs, so its
     thumbprint and its delegation's `jti` name one User at one Company.
+
+    `delegation_iat_rounding` (draft 1.1, §5.2), such as an hour, sets each delegation's
+    `iat` earlier than the time it is signed, rounded down to that step, and its `exp`
+    `delegation_lifetime` after the rounded value, so its time can't be matched to other
+    logs, such as the signing service's. Off by default: `iat` is the signing time. It is
+    at most `delegation_lifetime - rotate_before`, so a new delegation is never already
+    due to rotate. A Company checks a delegation's `exp` and lifetime, not an `iat` window.
     """
 
     def __init__(
@@ -304,11 +329,20 @@ class DelegatedSessionSigner:
         rotate_before: timedelta = timedelta(minutes=5),
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         random_bytes: Callable[[int], bytes] = secrets.token_bytes,
+        delegation_iat_rounding: timedelta | None = None,
     ) -> None:
         if not timedelta(0) < delegation_lifetime <= DELEGATION_MAX_LIFETIME:
             raise ValueError("delegation_lifetime is more than 0 and at most 24 hours")
         if not timedelta(0) <= rotate_before < delegation_lifetime:
             raise ValueError("rotate_before is shorter than delegation_lifetime")
+        if delegation_iat_rounding is not None and not (
+            timedelta(seconds=1) <= delegation_iat_rounding <= delegation_lifetime - rotate_before
+        ):
+            raise ValueError(
+                "delegation_iat_rounding is at least a second and at most "
+                "delegation_lifetime - rotate_before"
+            )
+        self.delegation_iat_rounding = delegation_iat_rounding
         self.custody = custody
         self.signer = signer
         self.delegation_lifetime = delegation_lifetime
@@ -358,7 +392,11 @@ class DelegatedSessionSigner:
         claims = delegation_claims(
             client_id=client_id,
             public=public,
-            issued_at=now,
+            issued_at=(
+                now
+                if self.delegation_iat_rounding is None
+                else rounded_down(now, self.delegation_iat_rounding)
+            ),
             lifetime=self.delegation_lifetime,
             random_bytes=self.random_bytes,
         )
@@ -520,6 +558,7 @@ __all__ = [
     "new_dpop_key",
     "normalized_htu",
     "public_jwk",
+    "rounded_down",
     "session_jwt_claims",
     "token_hash",
 ]

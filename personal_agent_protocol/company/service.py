@@ -154,6 +154,7 @@ from ..operations import (
     approval_from_meta,
     operation_reference_header,
     parse_approval_header,
+    without_satisfies,
 )
 from ..operator_signatures import (
     OPERATOR_SIGNATURE_REFUSED,
@@ -5230,7 +5231,8 @@ class CompanyService:
     async def _receive(  # noqa: C901 - a message, its approval, and the agent's turn
         self, conversation_id: str, session: CallerSession, message: Message
     ) -> StoredConversation:
-        incoming = message.model_dump(mode="json", exclude_none=True)
+        # A one-time code in the approval's `satisfies` is never recorded (Operations 8.3).
+        incoming = without_satisfies(message.model_dump(mode="json", exclude_none=True))
         received = self._event(type="message", message={**incoming, "role": "user"})
 
         def accept(current: StoredConversation) -> StoredConversation:

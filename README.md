@@ -15,7 +15,7 @@ Python and TypeScript SDKs for the
 [version 0.4](https://personalagentprotocol.org/docs/0.4/spec) (2026-11-10), as
 published, used when named in `protocol_versions`, with the Operations extension v3.
 Their pre-releases (1.1.0aN) add upstream's draft 1.1, synced to upstream commit
-`d607f4e`, each addition off until turned on: see
+`1eef4ec` (19 December 2026), each addition off until turned on: see
 [Where the SDK stands against upstream](#where-the-sdk-stands-against-upstream). See
 [Compatibility](https://personal-agent-protocol.datalayer.tech/releases/compatibility/),
 [Migration](https://personal-agent-protocol.datalayer.tech/releases/migration/),
@@ -213,7 +213,7 @@ repository follows it in two lines:
   `latest`): 1.0 as published, the default, and 0.4 as published when named.
 - **The pre-releases, 1.1.0aN** (PyPI `1.1.0aN`, npm `1.1.0-alpha.N` under the
   dist-tag `alpha`): the same, plus upstream's draft 1.1, **synced to upstream
-  commit `d607f4e` (2026-12-04)** in 1.1.0a2. 1.0 stays the default on the wire
+  commit `1eef4ec` (2026-12-19)** in 1.1.0a5. 1.0 stays the default on the wire
   (`Poppy-Version: 1.0`, `protocol_version` `1.0`), and every draft addition is
   off until a caller turns it on:
 
@@ -227,9 +227,16 @@ repository follows it in two lines:
 | The versions every install implements, in the agent's client metadata (4.1) | `client_versions(...)` as `poppy`, read with `fetch_metadata(..., fresh=True)` and `ClientVersions.keeps_any` / `clientVersions`, `keepsAnyVersion` |
 | Terms of service on `apis` and `agent.protocols` entries (3.1)              | `CompanyConfig.tos_uris`, `ApiDescriptor.terms_of_service` / `tosUris`, `termsOfService`                                                            |
 | A recommended company logo, and a placeholder without one (3.1, guides)     | `CompanyConfig.logo_uri`, `Organization.monogram` / `logoUri`, `organizationMonogram`                                                               |
+| Extension claims in the Session JWT (3.3, 5.2), at 1.1 only                 | `session_headers(..., extension_claims=)`, `SessionHttpClient.request(..., extension_claims=)`, `VerifiedSessionJwt.claims_of` / `extensionClaims`, `sessionClaimsOf` |
+| One-time codes in operations (Operations 3, 6, 8.1), at 1.1 only            | `ask_user(..., one_time_code=, resend_code=)`, `approve_as_agent(..., one_time_code=)`, `check_one_time_code`, `without_satisfies` / `oneTimeCode`, `resendCode`, `checkOneTimeCode`, `withoutSatisfies` |
+| A `poppy.json` that isn't a JSON object means no document (3)              | `protocol_versions=("1.1",)` on `DiscoveryClient` / `protocolVersions: ["1.1"]`: `no_discovery_document`                                            |
+| No signed-in call after a failed service metadata fetch (4.5)               | a Company whose negotiated version is 1.1: `service_metadata_unavailable`                                                                           |
+| A delegation `iat` rounded down (5.2)                                       | `DelegatedSessionSigner(..., delegation_iat_rounding=)` / `delegationIatRoundingSeconds`                                                          |
 
 The conformance suite also carries upstream's company-kit fixes of `d607f4e`
-where they apply to it: an assertion probe answered `invalid_grant` at a company
+where they apply to it (the kit's fixes after it, a clearer message for a host
+without a dot and a hint for an untrusted certificate, change only the kit's own
+messages): an assertion probe answered `invalid_grant` at a company
 with `auth.disabled` is inconclusive, and the probes send DPoP proofs, with one
 retry on a nonce. Datalayer's own services use the pre-release the same way:
 each draft addition is a setting of its own, off unless turned on, and they
@@ -255,8 +262,18 @@ close, browser sessions, feedback, and Operations. What remains:
 - in Node, socket pinning for metadata fetches (an egress proxy closes the
   DNS-rebinding interval meanwhile).
 
-Of upstream's draft 1.1, through `d607f4e`, and its kit, nothing protocol-level
-is left out. What stays open, and why:
+Of upstream's draft 1.1, through `1eef4ec`, and its kit, nothing protocol-level
+is left out of the SDKs. Already true before 1.1.0a5, with tests added: the same
+host for `jwks_uri` and `redirect_uris` as `client_id` (4.1), the default token
+for `https://{domain}` and scopes without a `resource` (4.5, 4.7), a delegation
+issued hours ago (5.2), an `iat` in the future (5.3), and a 429 without a body
+(5.6). Upstream's Assertion Sign-In RFC is a proposal on its RFCs tab, not part
+of the draft: the SDKs don't implement it. What stays open, and why:
+
+- the reference companies issue no operation that `requires` a one-time code:
+  the SDKs give a company the checks (`operation_requirements_allowed`,
+  `check_one_time_code`, `without_satisfies`), and sending the code, attempts
+  and resends stay the company's;
 
 - what a company does with an operation already performing at sign-out: upstream
   leaves it unspecified (its issue #84), so the reference companies let it
@@ -281,7 +298,7 @@ Each open or partial requirement is listed with its reason in
    implements: a version with a `published` date is final (its pages' hashes
    freeze it), one without is a draft.
 1. Read every upstream commit since the one the pre-release is synced to
-   (`git log d607f4e..` in upstream, then `git show` each), the spec, the
+   (`git log 1eef4ec..` in upstream, then `git show` each), the spec, the
    guides, the changelog and `kit/company`, and decide for each what it changes
    on the wire, in validation or in the conformance suite.
 1. Port each change to both SDKs, behind its own opt-in while 1.1 is a draft,

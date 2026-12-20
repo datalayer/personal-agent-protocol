@@ -21,7 +21,7 @@ import asyncio
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import httpx
@@ -29,7 +29,7 @@ from pydantic import SecretStr
 from reactor import PluginPlatform  # type: ignore[import-untyped]
 
 from .errors import TransportError
-from .extensions import format_extensions_header
+from .extensions import extension_session_claims, format_extensions_header
 from .json import loads_strict
 from .operator_signatures import (
     SIGNATURE_AGENT_HEADER,
@@ -164,15 +164,23 @@ async def session_headers(
     session: PapSession,
     token: AccessToken | None,
     dpop_nonce: str | None = None,
+    extension_claims: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     """The headers of one request: every credential, fresh (§4.5, §5.2).
 
     `Poppy-Session` always; with an access token, `Authorization`; with a `DPoP` token,
     a `DPoP` proof too, whose `ath` covers the same token as the Session JWT's.
     `dpop_nonce` is the server's latest for this origin. Last, with a `pap.operatorSigner`
-    contributed, the operator signature over them (§5.3).
+    contributed, the operator signature over them (§5.3). `extension_claims` (draft 1.1,
+    §3.3) go in the Session JWT, checked by `extension_session_claims`: only in a Session
+    at 1.1 or later, each named `{extension}/{claim}` for an extension the request declares.
     """
 
+    claims = extension_session_claims(
+        extension_claims or {},
+        extensions=session.extensions,
+        protocol_version=session.protocol_version,
+    )
     signer = cast(SessionSigner, first_contribution(reactor, SESSION_SIGNERS, "session signer"))
     jwt = await signer.sign(
         SessionJwtRequest(
@@ -185,6 +193,7 @@ async def session_headers(
             sub=session.sub,
             agent_id=session.agent_id,
             access_token=None if token is None else token.access_token,
+            extension_claims=claims,
         )
     )
     # The Session header and, with it, the version the Session uses the Company at (§3.4).
@@ -254,8 +263,12 @@ class SessionHttpClient:
         token: AccessToken | None = None,
         headers: Mapping[str, str] | None = None,
         content: bytes | None = None,
+        extension_claims: Mapping[str, Any] | None = None,
     ) -> httpx.Response:
         """Send a request in `session`, within the company's shared budget.
+
+        `extension_claims` (draft 1.1, §3.3) go in each attempt's Session JWT, as
+        `session_headers` checks them.
 
         Signed in with `token`, signed out without. Every attempt draws on
         `pap.rateLimitBudget` for the company's origin and carries a fresh Session
@@ -279,7 +292,13 @@ class SessionHttpClient:
             if isinstance(budget, RateLimitBudget):
                 await budget.acquire(key)
             response = await self._request_once(
-                method, url, session=session, token=token, headers=headers, content=content
+                method,
+                url,
+                session=session,
+                token=token,
+                headers=headers,
+                content=content,
+                extension_claims=extension_claims,
             )
             attempts += 1
             if session_ended(response) and not restarted:
@@ -353,6 +372,7 @@ class SessionHttpClient:
         token: AccessToken | None,
         headers: Mapping[str, str] | None = None,
         content: bytes | None = None,
+        extension_claims: Mapping[str, Any] | None = None,
     ) -> httpx.Response:
         """One request with a fresh Session JWT; no redirect followed."""
 
@@ -365,6 +385,7 @@ class SessionHttpClient:
             session=session,
             token=token,
             dpop_nonce=self._dpop_nonce(target, token),
+            extension_claims=extension_claims,
         )
         try:
             response = await send_bounded(

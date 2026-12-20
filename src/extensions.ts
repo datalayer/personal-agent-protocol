@@ -19,7 +19,8 @@
 // (`RECOGNIZED_FROM_THE_REQUEST`), and is never refused with `extension_required`. A Company
 // reads the request's declaration (`parseExtensionsHeader`; a header that fails to parse
 // declares none).
-import type { ExtensionDescriptor } from "./models.js";
+import { ProofError } from "./errors.js";
+import { EXTENSION_CLAIMS_SINCE, versionDefines, type ExtensionDescriptor } from "./models.js";
 
 /** The header the Personal Agent declares the extensions it uses in (§3.4). */
 export const EXTENSIONS_HEADER = "Poppy-Extensions";
@@ -80,6 +81,71 @@ export function formatExtensionsHeader(extensions: Readonly<Record<string, strin
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([name, version]) => `"${name}";v="${version}"`);
   return items.length ? items.join(", ") : undefined;
+}
+
+/**
+ * The extensions a request declares in `Poppy-Extensions` (§3.4): those of the Session, except the
+ * ones the company recognizes from the request itself.
+ */
+export function declaredExtensions(extensions: Readonly<Record<string, string>>): ReadonlySet<string> {
+  return new Set(
+    Object.keys(extensions).filter(
+      (name) => !RECOGNIZED_FROM_THE_REQUEST.has(name) && extensionNameKind(name) !== "invalid",
+    ),
+  );
+}
+
+/**
+ * The extension a Session JWT claim belongs to (§3.3, from 1.1): the name before its last `/` when
+ * that is an extension's name, such as `example.com/gift-wrap` for `example.com/gift-wrap/order`;
+ * `undefined` for the protocol's own plain claim names.
+ */
+export function claimExtension(name: string): string | undefined {
+  const slash = name.lastIndexOf("/");
+  if (slash <= 0 || slash === name.length - 1) return undefined;
+  const extension = name.slice(0, slash);
+  return extensionNameKind(extension) === "invalid" ? undefined : extension;
+}
+
+/**
+ * Claims extensions add to a Session JWT (§3.3, §5.2), checked before they are signed.
+ *
+ * Only from 1.1 (`EXTENSION_CLAIMS_SINCE`): at 1.0 any is `extension_claims_not_defined`. Each
+ * claim is named `{extension}/{claim}`, so it collides with no other extension's claims and none
+ * of the protocol's, which have plain names; and its extension is one the request declares
+ * (`declaredExtensions` of the Session's), else `extension_not_declared`. What a claim holds is
+ * the extension's, and like the Session JWT's own claims it MUST NOT carry personal information
+ * or a value that could link the User's Sessions under different User IDs or at different
+ * Companies: the SDK can't tell, so the extension that defines the claim decides.
+ */
+export function extensionSessionClaims(
+  claims: Readonly<Record<string, unknown>>,
+  options: { readonly extensions: Readonly<Record<string, string>>; readonly protocolVersion: string },
+): Record<string, unknown> {
+  const entries = Object.entries(claims);
+  if (entries.length === 0) return {};
+  if (!versionDefines(options.protocolVersion, EXTENSION_CLAIMS_SINCE)) {
+    throw new ProofError(
+      "extension_claims_not_defined",
+      `Extension claims in the Session JWT are defined from ${EXTENSION_CLAIMS_SINCE}`,
+    );
+  }
+  const declared = declaredExtensions(options.extensions);
+  const checked: Record<string, unknown> = {};
+  for (const [name, value] of entries) {
+    const extension = claimExtension(name);
+    if (extension === undefined) {
+      throw new ProofError("invalid_extension_claim", "An extension's claim is named {extension}/{claim}");
+    }
+    if (!declared.has(extension)) {
+      throw new ProofError(
+        "extension_not_declared",
+        "An extension's claims go only in requests that declare the extension",
+      );
+    }
+    checked[name] = value;
+  }
+  return checked;
 }
 
 const SF_STRING = /"((?:[\x20\x21\x23-\x5B\x5D-\x7E]|\\["\\])*)"/y;

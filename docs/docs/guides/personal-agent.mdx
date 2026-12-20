@@ -126,6 +126,29 @@ the SDK implements; the demo kit's `AgentIdentity(listed_versions=...)` publishe
 it. Each request still declares its versions in `Poppy-Version` and
 `Poppy-Extensions`.
 
+Two more draft 1.1 rules apply only when you name 1.1. With
+`DiscoveryClient(protocol_versions=("1.0", "1.1"))` (`protocolVersions: ["1.0",
+"1.1"]`), a `poppy.json` body that isn't a JSON object, such as a welcome page
+served at every path, means the domain has no document: `no_discovery_document`
+(`DiscoveryClient.reads_no_document`, `readsNoDocument(protocolVersions)`), not
+`invalid_json`. A JSON object served with another media type is still
+`invalid_content_type`. And at a company discovered at 1.1
+(`company.session_version`), service metadata whose `resource` is another URL is
+`service_metadata_unavailable` from `service_metadata` and `service_resource`
+(`serviceMetadata`, `serviceResource`), as a timeout, another error status or
+invalid metadata already were: don't call the service signed in until a later
+fetch succeeds. The failure isn't cached. At 1.0 such metadata counts as absent,
+and the default token is used.
+
+```python
+try:
+    resource = await discovery.service_resource(company, "https://shop.example/api/orders")
+except DiscoveryError as error:
+    if error.code != "service_metadata_unavailable":
+        raise
+    resource = None  # call the service signed out for now
+```
+
 ## Available now: start a signed-out session
 
 Resolve one pairwise identifier, the User ID, for each tenant, internal user,

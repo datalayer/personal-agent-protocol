@@ -371,7 +371,7 @@ async def _shared_budget(docs: Docs) -> tuple[dict[str, Any], Check]:
 # Sessions ---------------------------------------------------------------------------------
 
 
-@case("docs/docs/guides/personal-agent.mdx#1", "docs/docs/sdk/python.mdx#2")
+@case("docs/docs/guides/personal-agent.mdx#2", "docs/docs/sdk/python.mdx#2")
 async def _session_start(docs: Docs) -> tuple[dict[str, Any], Check]:
     company = await docs.discovered("example.com")
 
@@ -579,7 +579,7 @@ async def _terms_check(docs: Docs) -> tuple[dict[str, Any], Check]:
     return {"operation": proposed["operation"], "terms_differences": terms_differences}, _nothing
 
 
-@case("docs/docs/guides/operations.mdx#3")
+@case("docs/docs/guides/operations.mdx#4")
 async def _confirm_display(docs: Docs) -> tuple[dict[str, Any], Check]:
     proposed = await _proposed(docs, "shop.example")
     operation = proposed["operation"]
@@ -614,7 +614,7 @@ async def _proposed_at(docs: Docs, domain: str, path: str) -> dict[str, Any]:
     return {"operation": (await request()).operation, "request": request}
 
 
-@case("docs/docs/guides/operations.mdx#4")
+@case("docs/docs/guides/operations.mdx#5")
 async def _approve_as_agent(docs: Docs) -> tuple[dict[str, Any], Check]:
     """The gift wrap is USD 5.00: the instruction covers it, and nobody is asked."""
 
@@ -644,7 +644,7 @@ async def _approve_as_agent(docs: Docs) -> tuple[dict[str, Any], Check]:
     }, check
 
 
-@case("docs/docs/guides/operations.mdx#6")
+@case("docs/docs/guides/operations.mdx#7")
 async def _declined(docs: Docs) -> tuple[dict[str, Any], Check]:
     """Manzanita declines an agent approval of a return: nothing is done."""
 
@@ -668,7 +668,7 @@ async def _declined(docs: Docs) -> tuple[dict[str, Any], Check]:
     }, check
 
 
-@case("docs/docs/guides/operations.mdx#5")
+@case("docs/docs/guides/operations.mdx#6")
 async def _on_a_website(docs: Docs) -> tuple[dict[str, Any], Check]:
     """Manzanita's exchange page in a joined browser: recorded at the endpoint, then the
     browser's request performs it once."""
@@ -698,7 +698,7 @@ async def _on_a_website(docs: Docs) -> tuple[dict[str, Any], Check]:
     }, check
 
 
-@case("docs/docs/guides/personal-agent.mdx#2")
+@case("docs/docs/guides/personal-agent.mdx#3")
 async def _tasks_per_session(docs: Docs) -> tuple[dict[str, Any], Check]:
     async def check(namespace: dict[str, Any], out: str) -> None:
         tasks = namespace["tasks"]
@@ -713,7 +713,7 @@ async def _tasks_per_session(docs: Docs) -> tuple[dict[str, Any], Check]:
     }, check
 
 
-@case("docs/docs/guides/personal-agent.mdx#3")
+@case("docs/docs/guides/personal-agent.mdx#4")
 async def _fetched_page(docs: Docs) -> tuple[dict[str, Any], Check]:
     async def check(namespace: dict[str, Any], out: str) -> None:
         page = namespace["page"]
@@ -1134,3 +1134,96 @@ async def test_every_tool_of_the_pydantic_ai_example_runs(
             result = await result
         json.dumps(result, default=str)
         assert result, f"{name} returned nothing"
+
+
+# Draft 1.1 (the 1.1.0a pre-releases) ---------------------------------------------------------
+
+
+@case("docs/docs/guides/operations.mdx#3")
+async def _one_time_code(docs: Docs) -> tuple[dict[str, Any], Check]:
+    """A code the host collected goes in the approval; the same revision back is a wrong code."""
+
+    from .test_draft_11_codes_and_claims import coded
+    from .test_operations import SHOP, Script, client_for
+
+    class Answer:
+        def __init__(self, operation: object) -> None:
+            self.operation = operation
+            self.declined = None
+
+    async def check(namespace: dict[str, Any], out: str) -> None:
+        approval = namespace["approval"]
+        assert approval.satisfies.one_time_code.source == "user"
+        assert namespace["sent"].status == "code_rejected" and out.strip() == "2"
+
+    return {
+        "operations": client_for(ScriptedApprovals(always=True)),
+        "operation": coded(),
+        "organization": SHOP,
+        "tenant_id": "t",
+        "code_the_user_typed": "482910",
+        "call": Script(Answer(coded(attempts_remaining=2))),
+    }, check
+
+
+@case("docs/docs/guides/personal-agent.mdx#1")
+async def _service_metadata_errors(docs: Docs) -> tuple[dict[str, Any], Check]:
+    async def check(namespace: dict[str, Any], out: str) -> None:
+        assert namespace["resource"] is None or namespace["resource"].startswith("https://")
+
+    return {
+        "discovery": DiscoveryClient(reactor=docs.reactor, http_client=docs.http),
+        "company": await docs.discovered("shop.example"),
+        "DiscoveryError": personal_agent_protocol.DiscoveryError,
+    }, check
+
+
+@case("docs/docs/guides/sessions.mdx#1")
+async def _extension_claims(docs: Docs) -> tuple[dict[str, Any], Check]:
+    """At a Session that names 1.1 and declares the extension, its claims are signed."""
+
+    from dataclasses import replace
+
+    import jwt
+
+    from personal_agent_protocol.demo.manzanita import CONFIG
+    from personal_agent_protocol.transport import session_headers
+
+    from .test_company_end_to_end import World
+    from .test_draft_11 import _serving, _session
+
+    world = World()
+    _serving(world, replace(CONFIG, protocol_versions=("1.1",)))
+    session = await _session(world, "1.1")
+    session.extensions = {**session.extensions, "example.com/gift-wrap": "1"}
+
+    async def check(namespace: dict[str, Any], out: str) -> None:
+        claims = jwt.decode(
+            namespace["headers"]["Poppy-Session"], options={"verify_signature": False}
+        )
+        assert claims["example.com/gift-wrap/order"] == "ord_7Hk2"
+
+    return {
+        "reactor": world.reactor,
+        "url": "https://manzanita.example/api/orders",
+        "session": session,
+        "token": None,
+        "session_headers": session_headers,
+    }, check
+
+
+@case("docs/docs/guides/sessions.mdx#2")
+async def _rounded_delegation_iat(docs: Docs) -> tuple[dict[str, Any], Check]:
+    from datetime import timedelta
+
+    from personal_agent_protocol import DelegatedSessionSigner, InMemoryDelegatedKeys
+
+    async def check(namespace: dict[str, Any], out: str) -> None:
+        assert isinstance(namespace["signer"], DelegatedSessionSigner)
+
+    return {
+        "custody": InMemoryDelegatedKeys(),
+        "identity_signer": docs.agent.signer(),
+        "DelegatedSessionSigner": DelegatedSessionSigner,
+        "timedelta": timedelta,
+    }, check

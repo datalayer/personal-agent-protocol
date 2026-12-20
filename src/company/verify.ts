@@ -34,6 +34,7 @@ import {
   tokenHash,
 } from "../crypto.js";
 import { ProofError, SessionError } from "../errors.js";
+import { claimExtension } from "../extensions.js";
 import type { ClientMetadata, JsonWebKeySet } from "../models.js";
 import { SecretValue } from "../secret.js";
 import type { ReplayCache } from "./points.js";
@@ -209,7 +210,14 @@ export interface VerifiedDelegation {
   readonly expiresAt: number;
 }
 
-/** A Session JWT that verified (§5.3): who sent the request, in which Session. */
+/**
+ * A Session JWT that verified (§5.3): who sent the request, in which Session.
+ *
+ * `extensionClaims` (draft 1.1, §3.3, §5.2) are its claims named `{extension}/{claim}`, for the
+ * extensions a Company implements to read, and only in requests that declare the extension
+ * (`sessionClaimsOf`). Any other claim the Company doesn't recognize is ignored. None of them
+ * grants account access.
+ */
 export interface VerifiedSessionJwt {
   readonly clientId: string;
   readonly sid: string;
@@ -219,6 +227,17 @@ export interface VerifiedSessionJwt {
   /** Its `iat`, in seconds since the epoch. */
   readonly issuedAt: number;
   readonly delegation: VerifiedDelegation;
+  readonly extensionClaims: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The claims `extension` defines in a verified Session JWT, by their full names: an extension reads
+ * them only in a request that declares it (§3.3).
+ */
+export function sessionClaimsOf(verified: VerifiedSessionJwt, extension: string): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(verified.extensionClaims).filter(([name]) => claimExtension(name) === extension),
+  );
 }
 
 /**
@@ -478,6 +497,10 @@ export async function verifySessionJwt(
     jti,
     issuedAt: issued,
     delegation,
+    // Claims it doesn't recognize are ignored (§5.2): only extensions' are kept.
+    extensionClaims: Object.fromEntries(
+      Object.entries(claims).filter(([name]) => claimExtension(name) !== undefined),
+    ),
   };
 }
 

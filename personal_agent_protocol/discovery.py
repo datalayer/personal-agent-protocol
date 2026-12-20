@@ -19,7 +19,9 @@ from .caching import CacheBounds, MetadataCache
 from .errors import DiscoveryError, ProtocolValidationError
 from .json import loads_strict
 from .models import (
+    NO_DOCUMENT_SINCE,
     PROTOCOL_VERSIONS_CONTEXT,
+    SERVICE_METADATA_ERRORS_SINCE,
     ApiDescriptor,
     DiscoveredCompany,
     DiscoveryDocument,
@@ -32,6 +34,7 @@ from .models import (
     protected_resource_metadata_url,
     split_domain,
     url_domain,
+    version_defines,
 )
 from .reactor import (
     DISCOVERY_TRANSPORTS,
@@ -146,7 +149,9 @@ class DiscoveryClient:
         discovery_url = f"https://{requested_domain}/.well-known/poppy.json"
         if fresh:
             await self._cache.delete(f"pap.metadata:{discovery_url}")
-        document_data, final_url = await self._get_json(discovery_url)
+        document_data, final_url = await self._get_json(
+            discovery_url, document=self.reads_no_document
+        )
         # A redirect may change host, but only a document at the well-known path itself,
         # with no query, speaks for a domain: not an upload elsewhere on it (§3, §9.3).
         if final_url.path != "/.well-known/poppy.json" or final_url.query:
@@ -223,6 +228,16 @@ class DiscoveryClient:
             resource_metadata=resource_metadata,
             implemented_versions=tuple(sorted(self.protocol_versions, key=parse_version)),
         )
+
+    @property
+    def reads_no_document(self) -> bool:
+        """Whether a `poppy.json` response whose body isn't a JSON object, such as an HTML
+        page with HTTP 200, means the domain has no document (§3, from 1.1):
+        `no_discovery_document`, as a 404 says. On when this Personal Agent names a version
+        that defines it, such as `DRAFT_PROTOCOL_VERSION`; at 1.0 such a body is
+        `invalid_content_type` or `invalid_json`, as before."""
+
+        return any(version_defines(v, NO_DOCUMENT_SINCE) for v in self.protocol_versions)
 
     @property
     def _context(self) -> dict[str, object]:
@@ -346,6 +361,15 @@ class DiscoveryClient:
         a service said the agent's view is stale (§4.5).
         """
 
+        metadata = await self._service_metadata(url, fresh=fresh)
+        return metadata if metadata is not None and metadata.resource == url else None
+
+    async def _service_metadata(
+        self, url: str, *, fresh: bool = False
+    ) -> ProtectedResourceMetadata | None:
+        """The metadata at the URL RFC 9728 §3.1 derives from `url`, whatever its `resource`;
+        `None` for a 404."""
+
         metadata_url = protected_resource_metadata_url(url)
         if fresh:
             await self._cache.delete(f"pap.metadata:{metadata_url}")
@@ -356,12 +380,11 @@ class DiscoveryClient:
                 return None
             raise
         try:
-            metadata = ProtectedResourceMetadata.model_validate(data)
+            return ProtectedResourceMetadata.model_validate(data)
         except ValidationError as exc:
             raise ProtocolValidationError(
                 "invalid_resource_metadata", "Protected resource metadata failed validation"
             ) from exc
-        return metadata if metadata.resource == url else None
 
     async def service_resource(
         self, company: DiscoveredCompany, url: str, *, fresh: bool = False
@@ -380,9 +403,29 @@ class DiscoveryClient:
     async def service_metadata(
         self, company: DiscoveredCompany, url: str, *, fresh: bool = False
     ) -> ProtectedResourceMetadata | None:
-        """The metadata of a service that accepts only tokens issued for it, or `None` (§4.5)."""
+        """The metadata of a service that accepts only tokens issued for it, or `None` (§4.5).
 
-        metadata = await self.resource_metadata(url, fresh=fresh)
+        From 1.1, when the agent uses the Company at a version that defines it
+        (`company.session_version`, `SERVICE_METADATA_ERRORS_SINCE`), metadata whose `resource` is neither `url` nor
+        `https://{organization.domain}` is `service_metadata_unavailable`, as a timeout,
+        another error status or invalid metadata already are: the agent doesn't call the
+        service signed in until a later fetch succeeds, so the copy is not kept. At 1.0
+        such metadata is treated as absent. A 404, or the domain's own metadata, is
+        absent at every version: the default token works there.
+        """
+
+        strict = version_defines(company.session_version, SERVICE_METADATA_ERRORS_SINCE)
+        if not strict:
+            metadata = await self.resource_metadata(url, fresh=fresh)
+        else:
+            metadata = await self._service_metadata(url, fresh=fresh)
+            if metadata is not None and metadata.resource not in (url, company.resource):
+                await self._cache.delete(f"pap.metadata:{protected_resource_metadata_url(url)}")
+                raise DiscoveryError(
+                    "service_metadata_unavailable",
+                    "The service's protected resource metadata names another resource: "
+                    "it is not called signed in until a later fetch succeeds",
+                )
         if metadata is None or metadata.resource == company.resource:
             return None
         if company.issuer is None or company.issuer not in metadata.authorization_servers:
@@ -408,7 +451,7 @@ class DiscoveryClient:
         return host if port is None else f"{host}:{port}"
 
     async def _get_json(
-        self, url: str, *, follow_redirects: bool = True
+        self, url: str, *, follow_redirects: bool = True, document: bool = False
     ) -> tuple[object, httpx.URL]:
         """The document at `url`, from `pap.cache` while its `Cache-Control` allows (§3, §3.2)."""
 
@@ -416,16 +459,35 @@ class DiscoveryClient:
         cached = await self._cache.get(key)
         if cached is not None:
             return cached.value, httpx.URL(cached.final_url)
-        value, final_url, headers = await self._fetch_json(url, follow_redirects=follow_redirects)
+        value, final_url, headers = await self._fetch_json(
+            url, follow_redirects=follow_redirects, document=document
+        )
         await self._cache.put(key, value, final_url=str(final_url), headers=headers)
         return value, final_url
 
     async def _fetch_json(
-        self, url: str, *, follow_redirects: bool = True
+        self, url: str, *, follow_redirects: bool = True, document: bool = False
     ) -> tuple[object, httpx.URL, dict[str, str]]:
+        """A JSON response. With `document` (`poppy.json` from 1.1, §3), a body that isn't a
+        JSON object is `no_discovery_document`, whatever its media type: the domain has no
+        document. A JSON object is still read only as `application/json`."""
+
         content, final_url, headers = await self._fetch(
             url, max_bytes=self._max_bytes, follow_redirects=follow_redirects
         )
+        if document:
+            try:
+                parsed = loads_strict(content)
+            except ProtocolValidationError as exc:
+                if exc.code != "invalid_json":
+                    raise
+                parsed = None
+            if not isinstance(parsed, dict):
+                raise DiscoveryError(
+                    "no_discovery_document",
+                    "The response is not a JSON object: the domain has no poppy.json",
+                    status_code=200,
+                )
         content_type = headers.get("content-type", "").split(";", 1)[0].strip()
         if content_type not in {"application/json", "application/poppy+json"}:
             raise DiscoveryError("invalid_content_type", "Discovery response must be JSON")

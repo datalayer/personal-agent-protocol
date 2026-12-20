@@ -26,6 +26,7 @@ import {
   SharedRateLimitBudget,
   type RateLimitBudget,
 } from "./limits.js";
+import type { OneTimeCodeRequirement } from "./models.js";
 import type { SecretValue } from "./secret.js";
 import type { TelemetryEvent } from "./telemetry.js";
 
@@ -119,6 +120,11 @@ export interface SessionJwtRequest {
   readonly sub: string;
   readonly agentId?: string;
   readonly accessToken?: SecretValue;
+  /**
+   * Claims extensions add (draft 1.1, §3.3), named `{extension}/{claim}`, already checked
+   * against the request's declared extensions (`extensionSessionClaims`).
+   */
+  readonly extensionClaims?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -268,6 +274,12 @@ export interface ApprovalRequest {
   readonly expiresAt?: Date;
   readonly differences: readonly string[];
   readonly changed: readonly string[];
+  /**
+   * When the revision requires one (draft 1.1, Operations 3), the Company's
+   * `requires.one_time_code`: its `hint` and `format`, to show beside the Company's name where the
+   * host's own interface collects the code (Operations 8.3).
+   */
+  readonly oneTimeCode?: OneTimeCodeRequirement;
 }
 
 /**
@@ -398,7 +410,7 @@ export function createPapCorePlugin(options: PapCoreOptions = {}) {
   }
   return definePlugin({
     name: "@datalayer/personal-agent-protocol-core",
-    version: "1.1.0-alpha.4",
+    version: "1.1.0-alpha.5",
     contributionPoints: [
       DiscoveryTransports,
       UrlSafetyPolicies,

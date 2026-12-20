@@ -124,6 +124,61 @@ approval's revision can't be accepted (one it never returned, one past its
 a new revision: never the one named, so a retry can't loop. `send` reports it as
 `new_revision`; show what changed (`ask_user(replaces=earlier)`) and ask again.
 
+## One-time codes (draft 1.1)
+
+In the pre-release, at a Session that names 1.1, an operation can say what its
+approval has to carry: `requires`, keyed by kind. The one kind is
+`one_time_code`, a code the company sent the user by text or email, with an
+optional `hint`, `format` and `attempts_remaining` (`operation.requires`, an
+`OperationRequirements`). The host collects the code in its own interface, shows
+the company's name and the `hint`, and passes it to `ask_user`; the approval
+surface is shown the requirement (`ApprovalRequest.one_time_code`). The code
+goes in the approval's `satisfies`, and nowhere else: not in message text, a URL
+or tool arguments.
+
+```python
+from pydantic import SecretStr
+
+approval = await operations.ask_user(
+    operation,
+    organization=organization,
+    tenant_id=tenant_id,
+    input_type="typed",
+    one_time_code=SecretStr(code_the_user_typed),   # or resend_code=True for a new code
+)
+sent = await operations.send(call, approval)
+if sent.status == "code_rejected":                  # the same revision back: a wrong code
+    print(sent.operation.requires.one_time_code.attempts_remaining)
+```
+
+```typescript
+const approval = await operations.askUser(operation, {
+  organization,
+  tenantId,
+  inputType: "typed",
+  oneTimeCode: new SecretValue(codeTheUserTyped), // or resendCode: true
+});
+const sent = await operations.send(call, approval);
+if (sent.status === "code_rejected") showAgain(sent.operation?.requires?.one_time_code);
+```
+
+`ask_user` refuses before showing anything when the operation requires a kind
+the SDK doesn't know (`unsupported_requirement`: tell the user to finish another
+way), when no code is given (`one_time_code_required`), when a code is given for
+an operation that requires none (`no_code_required`), and when the same code was
+rejected before (`code_rejected`). `hint` and `format` only help show an input:
+the SDK never rejects or changes a code because of them. `approve_as_agent`
+takes `one_time_code=` (`oneTimeCode`) too, with `source` `agent`, for a code
+the host read from the user's texts or email; the host determines that the code
+came from this company.
+
+A company includes `requires` only from 1.1 (`operation_requirements_allowed`,
+`operationRequirementsAllowed`), makes check 4 with `check_one_time_code(approval,
+sent)` (`checkOneTimeCode`, in constant time: `passed`, `missing`, `wrong` or
+`resend`), and records messages through `without_satisfies` (`withoutSatisfies`),
+as the reference companies do. The reference companies issue no operation that
+requires a code.
+
 ## Retries, at most once
 
 `send` keeps the same approval after a failure, a timeout, or a `503`, waiting for
@@ -134,7 +189,8 @@ with `Retry-After` while the action is being performed or its outcome isn't know
 When a retry gets a new operation, or no answer comes in the end, `sent.status`
 is `unknown`. Don't ask the user to approve the same action again until you know
 whether the first was performed: find out another way, such as from the order in
-the company's API. An `Idempotency-Key` doesn't carry over to the request with
+the company's API. Until the revision's `expires_at`, you can send the same
+approval again: the company answers a repeat with the original response. An `Idempotency-Key` doesn't carry over to the request with
 the approval.
 
 An action that fails partway answers `action_failed`. An API call raises an

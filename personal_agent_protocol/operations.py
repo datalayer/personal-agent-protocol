@@ -43,11 +43,20 @@ What this client guarantees on the personal agent's side:
   the same approval again, waiting for `Retry-After`. A new operation in answer
   to such a retry doesn't say whether the first was performed: it is `unknown`,
   and the host finds out another way before asking the user again.
+- **Requirements (draft 1.1).** An operation may say in `requires` what its approval has
+  to carry: a one-time code the Company sent the User (`one_time_code`). The approval
+  answers in `satisfies`: the code the host collected in its own interface
+  (`one_time_code=`), or a request for a new one (`resend_code=True`). An operation that
+  requires a kind this SDK doesn't recognize is never approved (`unsupported_requirement`),
+  a code goes only in the approval of the operation that asked for it, and a code the
+  Company rejected (the same revision back, `code_rejected`) is never sent again.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Collection, Mapping
@@ -55,18 +64,22 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, cast
 from urllib.parse import urlsplit
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from reactor import PluginPlatform  # type: ignore[import-untyped]
 
 from .errors import PersonalAgentProtocolError, TransportError
 from .models import (
+    OPERATION_REQUIREMENTS_SINCE,
     Approval,
     ApprovalDeclined,
+    ApprovalSatisfies,
     DiscoveryDocument,
     Message,
+    OneTimeCodeAnswer,
     Operation,
     Organization,
     terms_leaves,
+    version_defines,
 )
 from .reactor import (
     APPROVAL_SURFACES,
@@ -193,7 +206,11 @@ def _sf_string(value: str) -> str:
 def approval_header(approval: Approval) -> str:
     """The value of `Poppy-Approval` (Operations 6): `operation_id`, `revision`, `approver`
     and any `input_type` and `reference` as Strings, any `approved_at` as an Integer. An
-    agent approval never carries `input_type`."""
+    agent approval never carries `input_type`.
+
+    `satisfies` isn't a member: each of its keys is. A one-time code is a String with its
+    `source` as a parameter, `one_time_code="482910";source="user"`, and a request for a
+    new code has no value and the parameter `resend`, `one_time_code;resend` (draft 1.1)."""
 
     value = (
         f'operation_id="{approval.operation_id}", revision="{approval.revision}", '
@@ -205,6 +222,13 @@ def approval_header(approval: Approval) -> str:
         value += f", input_type={_sf_string(approval.input_type)}"
     if approval.reference is not None:
         value += f', reference="{approval.reference}"'
+    code = approval.satisfies.one_time_code if approval.satisfies is not None else None
+    if code is not None and code.resend:
+        value += ", one_time_code;resend"
+    elif code is not None and code.value is not None:
+        if not all(" " <= char <= "~" for char in code.value):
+            raise ValueError("a one-time code in Poppy-Approval is printable ASCII")
+        value += f', one_time_code={_sf_string(code.value)};source="{code.source}"'
     return value
 
 
@@ -234,6 +258,8 @@ class _Dictionary:
     def __init__(self, text: str) -> None:
         self.text = text.strip(" ")
         self.at = 0
+        #: Each member's parameters, as read: a bare key is `True`.
+        self.parameters: dict[str, dict[str, object]] = {}
 
     def _peek(self) -> str:
         return self.text[self.at] if self.at < len(self.text) else ""
@@ -253,7 +279,7 @@ class _Dictionary:
             if self._peek() == "=":
                 self.at += 1
                 value = self._inner_list() if self._peek() == "(" else self._bare_item()
-            self._parameters()
+            self.parameters[key] = self._parameters()
             members[key] = value  # the last one wins, in the first one's place
             while self._peek() and self._peek() in _WHITESPACE:
                 self.at += 1
@@ -268,15 +294,19 @@ class _Dictionary:
                 raise _DictionaryError(self.text)  # a trailing comma
         return members
 
-    def _parameters(self) -> None:
+    def _parameters(self) -> dict[str, object]:
+        parameters: dict[str, object] = {}
         while self._peek() == ";":
             self.at += 1
             while self._peek() == " ":
                 self.at += 1
-            self._match(_KEY)
+            key = self._match(_KEY)
+            value: object = True
             if self._peek() == "=":
                 self.at += 1
-                self._bare_item()
+                value = self._bare_item()
+            parameters[key] = value
+        return parameters
 
     def _inner_list(self) -> list[object]:
         self.at += 1
@@ -352,7 +382,16 @@ def parse_approval_header(value: str | None) -> Approval | None:
     if not value:
         return None
     try:
-        members = _Dictionary(value).members()
+        dictionary = _Dictionary(value)
+        members = dictionary.members()
+        satisfies: dict[str, object] | None = None
+        if "one_time_code" in members:
+            # `one_time_code="…";source="user"`, or `one_time_code;resend` (draft 1.1).
+            code, parameters = members["one_time_code"], dictionary.parameters["one_time_code"]
+            if code is True and parameters.get("resend") is True:
+                satisfies = {"one_time_code": {"resend": True}}
+            elif isinstance(code, str):
+                satisfies = {"one_time_code": {"value": code, "source": parameters.get("source")}}
         return Approval.model_validate(
             {
                 "operation_id": members.get("operation_id"),
@@ -361,6 +400,7 @@ def parse_approval_header(value: str | None) -> Approval | None:
                 "approved_at": members.get("approved_at"),
                 "input_type": members.get("input_type"),
                 "reference": members.get("reference"),
+                "satisfies": satisfies,
             }
         )
     except (_DictionaryError, ValidationError):
@@ -705,6 +745,64 @@ def _changed(before: Operation, after: Operation) -> tuple[str, ...]:
 # Asking the user, and sending the approval ---------------------------------------------------
 
 
+def operation_requirements_allowed(protocol_version: str) -> bool:
+    """Whether a Company may include `requires` in an operation it returns to a request
+    at `protocol_version` (Operations 3): only 1.1 or later. A Personal Agent built for
+    version 3 of this extension in 1.0 ignores the field, so it would approve without a
+    code: for an earlier request the Company handles the code itself, or refuses."""
+
+    return version_defines(protocol_version, OPERATION_REQUIREMENTS_SINCE)
+
+
+#: What `check_one_time_code` finds (Operations 6, check 4).
+CodeCheck = Literal["passed", "missing", "wrong", "resend"]
+
+
+def check_one_time_code(approval: Approval, sent: str | SecretStr) -> CodeCheck:
+    """Check 4 for a revision that requires a `one_time_code` (Operations 6), at the Company.
+
+    `sent` is the code the Company sent for this revision. `passed` when the approval
+    carries it (compared in constant time); `missing` when it has no `satisfies` or no
+    `one_time_code`; `resend` when it asks for a new code, which isn't checked: the
+    Company replaces the revision or declines the approval; `wrong` otherwise. On
+    `missing` and `wrong` the Company performs nothing and returns the same revision, with
+    `attempts_remaining` for a wrong code; once none remain it declines the approval.
+    """
+
+    code = approval.satisfies.one_time_code if approval.satisfies is not None else None
+    if code is None:
+        return "missing"
+    if code.resend:
+        return "resend"
+    expected = sent.get_secret_value() if isinstance(sent, SecretStr) else sent
+    given = code.value or ""
+    if hmac.compare_digest(given.encode(), expected.encode()):
+        return "passed"
+    return "wrong"
+
+
+def without_satisfies(message: Mapping[str, Any]) -> dict[str, Any]:
+    """A message as a Company records or returns it (Operations 8.3): its approval's
+    `satisfies`, which can carry a one-time code, left out. Anything else unchanged."""
+
+    copy = dict(message)
+    extensions = copy.get("extensions")
+    operations = extensions.get(OPERATIONS_EXTENSION) if isinstance(extensions, Mapping) else None
+    approval = operations.get("approval") if isinstance(operations, Mapping) else None
+    if not isinstance(approval, Mapping) or "satisfies" not in approval:
+        return copy
+    kept = {name: value for name, value in approval.items() if name != "satisfies"}
+    copy["extensions"] = {
+        **cast(Mapping[str, Any], extensions),
+        OPERATIONS_EXTENSION: {**cast(Mapping[str, Any], operations), "approval": kept},
+    }
+    return copy
+
+
+def _code_digest(operation_id: str, revision: str, code: str) -> str:
+    return hashlib.sha256(f"{operation_id}\x00{revision}\x00{code}".encode()).hexdigest()
+
+
 class ApprovalSent(Generic[_T]):
     """What came of sending an approval.
 
@@ -720,11 +818,14 @@ class ApprovalSent(Generic[_T]):
     was performed, with `operation` when the company answered a retry with one, or
     the company is still performing it: find out another way, such as from the
     order in the company's API, before asking the user about the same action again.
+    `code_rejected` (draft 1.1): the company answered an approval carrying a one-time code
+    with the same revision, `operation`, maybe with `attempts_remaining`: nothing was
+    performed, and that code is never sent again; ask the User for the code again.
     """
 
     def __init__(
         self,
-        status: Literal["answered", "new_revision", "declined", "unknown"],
+        status: Literal["answered", "new_revision", "declined", "unknown", "code_rejected"],
         *,
         answer: _T | None = None,
         operation: Operation | None = None,
@@ -790,6 +891,58 @@ class OperationsClient:
         #: The operations declined, or answered with new terms after an agent approval:
         #: no agent approval of a new revision of the same action (Operations 5, 6).
         self.user_only: set[str] = set()
+        #: Digests of the one-time codes a Company rejected, with their revision: never
+        #: sent again (Operations 6).
+        self._rejected_codes: set[str] = set()
+
+    def _satisfies(
+        self,
+        operation: Operation,
+        *,
+        one_time_code: SecretStr | str | None,
+        code_source: Literal["user", "agent"],
+        resend_code: bool,
+    ) -> ApprovalSatisfies | None:
+        """What the approval carries for the operation's `requires` (Operations 3, 6, 8.3)."""
+
+        requires = operation.requires
+        if requires is not None and requires.unrecognized:
+            raise OperationError(
+                "unsupported_requirement",
+                "The operation requires something this agent can't give: finish another way",
+                details={"kinds": list(requires.unrecognized)},
+            )
+        if requires is None or requires.one_time_code is None:
+            if one_time_code is not None or resend_code:
+                # A code goes only in the approval of the operation that asked for it.
+                raise OperationError(
+                    "no_code_required", "This revision asks for no one-time code: none is sent"
+                )
+            return None
+        if resend_code:
+            if one_time_code is not None:
+                raise ValueError("a request for a new code carries no code")
+            return ApprovalSatisfies(one_time_code=OneTimeCodeAnswer(resend=True))
+        if one_time_code is None:
+            raise OperationError(
+                "one_time_code_required",
+                "This revision needs the code the Company sent the User, or resend_code",
+            )
+        value = (
+            one_time_code.get_secret_value()
+            if isinstance(one_time_code, SecretStr)
+            else one_time_code
+        )
+        if not value:
+            raise OperationError("one_time_code_required", "The one-time code is empty")
+        digest = _code_digest(operation.operation_id, operation.revision, value)
+        if digest in self._rejected_codes:
+            raise OperationError(
+                "code_rejected", "The Company rejected this code: ask the User for it again"
+            )
+        return ApprovalSatisfies(
+            one_time_code=OneTimeCodeAnswer(value=value, source=code_source)
+        )
 
     @traced("pap.operation.ask_user", after=operation_result)
     async def ask_user(
@@ -803,9 +956,22 @@ class OperationsClient:
         surface: ApprovalSurface | None = None,
         input_type: str | None = None,
         reference: str | None = None,
+        one_time_code: SecretStr | str | None = None,
+        code_source: Literal["user", "agent"] = "user",
+        resend_code: bool = False,
     ) -> Approval:
         """Ask the user about this revision, through the host's own surface: a `user`
         approval.
+
+        When the revision requires a `one_time_code` (draft 1.1, Operations 3), the
+        approval carries the code the host collected in its own interface, which shows
+        the Company's name and the `hint` (`ApprovalRequest.one_time_code`), outside the
+        model (Operations 8.3): `one_time_code`, with `code_source` `user` when the User
+        entered it or `agent` when the host read it from the User's own texts or email
+        with their permission; or `resend_code=True` to ask for a new code. Without
+        either it is `one_time_code_required`; a code for a revision that requires none
+        is `no_code_required`; a code the Company already rejected is `code_rejected`;
+        a requirement this SDK doesn't recognize is `unsupported_requirement`.
 
         The approval says when the user approved (`approved_at`, the host's clock when the
         surface answered) and, with `input_type`, how: `tap`, `typed`, `voice`, or another
@@ -825,6 +991,12 @@ class OperationsClient:
         clock = cast(Clock, first_contribution(self.reactor, CLOCKS, "clock"))
         if clock.now() > operation.expires_at:
             raise OperationError("revision_expired", "This revision has expired")
+        satisfies = self._satisfies(
+            operation,
+            one_time_code=one_time_code,
+            code_source=code_source,
+            resend_code=resend_code,
+        )
         request = ApprovalRequest(
             action_id="pap.operations.approve",
             action_name="Approve an operation",
@@ -837,6 +1009,7 @@ class OperationsClient:
             expires_at=operation.expires_at,
             differences=terms_differences(operation, asked),
             changed=() if replaces is None else _changed(replaces, operation),
+            one_time_code=None if operation.requires is None else operation.requires.one_time_code,
         )
         if await self._approved(request, surface) is not True:
             raise OperationError("not_approved", "The user did not approve")
@@ -847,6 +1020,7 @@ class OperationsClient:
             approved_at=int(clock.now().timestamp()),
             input_type=input_type,
             reference=reference,
+            satisfies=satisfies,
         )
 
     @traced("pap.operation.approve_as_agent", after=operation_result)
@@ -858,8 +1032,14 @@ class OperationsClient:
         asked: Mapping[str, object] | None = None,
         user_only: bool = False,
         reference: str | None = None,
+        one_time_code: SecretStr | str | None = None,
+        code_source: Literal["user", "agent"] = "agent",
+        resend_code: bool = False,
     ) -> Approval:
         """Approve this revision on an instruction the user gave: an `agent` approval.
+
+        A revision that requires a `one_time_code` (draft 1.1) is approved with the code,
+        or `resend_code=True`, as `ask_user` describes.
 
         Nobody is asked, so every doubt goes to the user instead: `ask_user` (an
         `OperationError`) when the operation was declined before, or the company
@@ -891,12 +1071,19 @@ class OperationsClient:
             raise OperationError(
                 "ask_user", "The user's instruction does not clearly cover these terms"
             )
+        satisfies = self._satisfies(
+            operation,
+            one_time_code=one_time_code,
+            code_source=code_source,
+            resend_code=resend_code,
+        )
         return Approval(
             operation_id=operation.operation_id,
             revision=operation.revision,
             approver="agent",
             approved_at=int(clock.now().timestamp()),
             reference=reference,
+            satisfies=satisfies,
         )
 
     def new_reference(self) -> str:
@@ -968,14 +1155,20 @@ class OperationsClient:
                 break
         return ApprovalSent("unknown", retry_after=retry_after)
 
-    @staticmethod
-    def _sent(answer: Any, approval: Approval, *, uncertain: bool) -> ApprovalSent[Any]:
+    def _sent(self, answer: Any, approval: Approval, *, uncertain: bool) -> ApprovalSent[Any]:
         declined = getattr(answer, "declined", None)
         if isinstance(declined, ApprovalDeclined):
             return ApprovalSent("declined", declined=declined, ask_user=True)
         operation = getattr(answer, "operation", None)
         if not isinstance(operation, Operation):
             return ApprovalSent("answered", answer=answer)
+        code = approval.satisfies.one_time_code if approval.satisfies is not None else None
+        if operation.revision == approval.revision and code is not None and code.value:
+            # Check 4 failed: the code is wrong. Never sent again (Operations 6).
+            self._rejected_codes.add(
+                _code_digest(approval.operation_id, approval.revision, code.value)
+            )
+            return ApprovalSent("code_rejected", operation=operation)
         if operation.revision == approval.revision:
             # Answering an approval with the revision it names would loop for ever.
             raise OperationError(
@@ -1009,6 +1202,7 @@ __all__ = [
     "OPERATION_REFERENCE",
     "AgentInstruction",
     "ApprovalSent",
+    "CodeCheck",
     "OperationError",
     "OperationReference",
     "OperationsClient",
@@ -1016,13 +1210,16 @@ __all__ = [
     "WebsiteOperations",
     "approval_from_meta",
     "approval_header",
+    "check_one_time_code",
     "declined_from",
     "new_approval_reference",
     "operation_from",
     "operation_reference_header",
+    "operation_requirements_allowed",
     "operations_endpoint",
     "operations_negotiated",
     "parse_approval_header",
     "parse_operation_header",
     "terms_differences",
+    "without_satisfies",
 ]

@@ -270,6 +270,7 @@ test("no error carries the refresh token", async () => {
 const COMPANY = {
   discoveryUrl: "https://shop.example/.well-known/poppy.json",
   document: {
+    protocol_version: "1.0",
     organization: { name: "Shop", domain: "shop.example" },
     apis: [{ type: "mcp", url: "https://mcp.shop.example/mcp", description: "The shop's tools" }],
   },

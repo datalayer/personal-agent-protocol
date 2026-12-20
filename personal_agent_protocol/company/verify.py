@@ -12,8 +12,8 @@ import hmac
 import json
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -34,6 +34,7 @@ from ..crypto import (
     token_hash,
 )
 from ..errors import ProofError, SessionError
+from ..extensions import claim_extension
 from ..models import ClientMetadata, JsonWebKeySet
 from ..urls import browser_safe
 from .points import ReplayCache
@@ -199,7 +200,13 @@ class VerifiedDelegation:
 
 @dataclass(frozen=True)
 class VerifiedSessionJwt:
-    """A Session JWT that verified (§5.3): who sent the request, in which Session."""
+    """A Session JWT that verified (§5.3): who sent the request, in which Session.
+
+    `extension_claims` (draft 1.1, §3.3, §5.2) are its claims named `{extension}/{claim}`,
+    for the extensions a Company implements to read, and only in requests that declare
+    the extension (`claims_of`). Any other claim the Company doesn't recognize is ignored.
+    None of them grants account access.
+    """
 
     client_id: str
     sid: str
@@ -208,6 +215,17 @@ class VerifiedSessionJwt:
     jti: str
     issued_at: datetime
     delegation: VerifiedDelegation
+    extension_claims: Mapping[str, Any] = field(default_factory=dict)
+
+    def claims_of(self, extension: str) -> dict[str, Any]:
+        """The claims `extension` defines, by their full names: an extension reads them
+        only in a request that declares it (§3.3)."""
+
+        return {
+            name: value
+            for name, value in self.extension_claims.items()
+            if claim_extension(name) == extension
+        }
 
 
 class DelegationCache:
@@ -453,6 +471,10 @@ async def verify_session_jwt(  # noqa: C901 - one check per claim, in the spec's
         jti=jti,
         issued_at=issued,
         delegation=delegation,
+        # Claims it doesn't recognize are ignored (§5.2): only extensions' are kept.
+        extension_claims={
+            name: value for name, value in claims.items() if claim_extension(name) is not None
+        },
     )
 
 

@@ -8,8 +8,13 @@ import type { ReactorPlatformView } from "@datalayer/reactor";
 
 import { PersonalAgentProtocolError, TransportError } from "./errors.js";
 import {
+  OPERATION_REQUIREMENTS_SINCE,
   operationShown,
   parseApproval,
+  unrecognizedRequirements,
+  versionDefines,
+  type ApprovalSatisfies,
+  type CodeSource,
   parseApprovalDeclined,
   parseOperation,
   termsLeaves,
@@ -31,6 +36,7 @@ import {
   type ApprovalRequest,
   type ApprovalSurface,
 } from "./reactor.js";
+import { SecretValue } from "./secret.js";
 import { operationResult, traced } from "./telemetry.js";
 
 /**
@@ -73,6 +79,13 @@ import { operationResult, traced } from "./telemetry.js";
  *   approval again, waiting for `Retry-After`. A new operation in answer to such a retry
  *   doesn't say whether the first was performed: it is `unknown`, and the host finds out
  *   another way before asking the user again.
+ * - **Requirements (draft 1.1).** An operation may say in `requires` what its approval has to
+ *   carry: a one-time code the Company sent the User (`one_time_code`). The approval answers in
+ *   `satisfies`: the code the host collected in its own interface (`oneTimeCode`), or a request
+ *   for a new one (`resendCode: true`). An operation that requires a kind this SDK doesn't
+ *   recognize is never approved (`unsupported_requirement`), a code goes only in the approval of
+ *   the operation that asked for it, and a code the Company rejected (the same revision back,
+ *   `code_rejected`) is never sent again.
  */
 
 export const OPERATIONS_EXTENSION = "operations";
@@ -189,6 +202,10 @@ function sfString(value: string): string {
  * The value of `Poppy-Approval` (Operations 6): `operation_id`, `revision`, `approver` and any
  * `input_type` and `reference` as Strings, any `approved_at` as an Integer. An agent approval
  * never carries `input_type`.
+ *
+ * `satisfies` isn't a member: each of its keys is. A one-time code is a String with its `source`
+ * as a parameter, `one_time_code="482910";source="user"`, and a request for a new code has no
+ * value and the parameter `resend`, `one_time_code;resend` (draft 1.1).
  */
 export function approvalHeader(approval: Approval): string {
   let value =
@@ -199,6 +216,15 @@ export function approvalHeader(approval: Approval): string {
     value += `, input_type=${sfString(approval.input_type)}`;
   }
   if (approval.reference !== undefined) value += `, reference="${approval.reference}"`;
+  const code = approval.satisfies?.one_time_code;
+  if (code?.resend === true) {
+    value += ", one_time_code;resend";
+  } else if (code?.value !== undefined) {
+    if (!/^[\x20-\x7e]*$/.test(code.value)) {
+      throw new RangeError("a one-time code in Poppy-Approval is printable ASCII");
+    }
+    value += `, one_time_code=${sfString(code.value)};source="${code.source}"`;
+  }
   return value;
 }
 
@@ -228,6 +254,8 @@ const NOT_A_STRING = Symbol("not a String");
 class Dictionary {
   readonly #text: string;
   #at = 0;
+  /** Each member's parameters, as read: a bare key is `true`. */
+  readonly parameters = new Map<string, Map<string, unknown>>();
 
   constructor(text: string) {
     this.#text = text.replace(/^ +| +$/g, "");
@@ -258,7 +286,7 @@ class Dictionary {
         this.#at += 1;
         value = this.#peek() === "(" ? this.#innerList() : this.#bareItem();
       }
-      this.#parameters();
+      this.parameters.set(key, this.#parameters());
       members.set(key, value); // the last one wins, in the first one's place
       this.#whitespace();
       if (this.#at === this.#text.length) break;
@@ -270,16 +298,20 @@ class Dictionary {
     return members;
   }
 
-  #parameters(): void {
+  #parameters(): Map<string, unknown> {
+    const parameters = new Map<string, unknown>();
     while (this.#peek() === ";") {
       this.#at += 1;
       while (this.#peek() === " ") this.#at += 1;
-      this.#match(KEY);
+      const key = this.#match(KEY);
+      let value: unknown = true;
       if (this.#peek() === "=") {
         this.#at += 1;
-        this.#bareItem();
+        value = this.#bareItem();
       }
+      parameters.set(key, value);
     }
+    return parameters;
   }
 
   #innerList(): unknown[] {
@@ -358,7 +390,19 @@ class Dictionary {
 export function parseApprovalHeader(value: string | null | undefined): Approval | undefined {
   if (!value) return undefined;
   try {
-    const members = new Dictionary(value).members();
+    const dictionary = new Dictionary(value);
+    const members = dictionary.members();
+    let satisfies: Record<string, unknown> | undefined;
+    if (members.has("one_time_code")) {
+      // `one_time_code="…";source="user"`, or `one_time_code;resend` (draft 1.1).
+      const code = members.get("one_time_code");
+      const parameters = dictionary.parameters.get("one_time_code") ?? new Map<string, unknown>();
+      if (code === true && parameters.get("resend") === true) {
+        satisfies = { one_time_code: { resend: true } };
+      } else if (typeof code === "string") {
+        satisfies = { one_time_code: { value: code, source: parameters.get("source") } };
+      }
+    }
     return parseApproval({
       operation_id: members.get("operation_id"),
       revision: members.get("revision"),
@@ -366,6 +410,7 @@ export function parseApprovalHeader(value: string | null | undefined): Approval 
       approved_at: members.get("approved_at"),
       input_type: members.get("input_type"),
       reference: members.get("reference"),
+      ...(satisfies === undefined ? {} : { satisfies }),
     });
   } catch {
     return undefined;
@@ -679,6 +724,84 @@ function changedPaths(before: Operation, after: Operation): readonly string[] {
 // Asking the user, and sending the approval ---------------------------------------------------
 
 /**
+ * Whether a Company may include `requires` in an operation it returns to a request at
+ * `protocolVersion` (Operations 3): only 1.1 or later. A Personal Agent built for version 3 of
+ * this extension in 1.0 ignores the field, so it would approve without a code: for an earlier
+ * request the Company handles the code itself, or refuses.
+ */
+export function operationRequirementsAllowed(protocolVersion: string): boolean {
+  return versionDefines(protocolVersion, OPERATION_REQUIREMENTS_SINCE);
+}
+
+/** What `checkOneTimeCode` finds (Operations 6, check 4). */
+export type CodeCheck = "passed" | "missing" | "wrong" | "resend";
+
+function sameBytes(one: string, other: string): boolean {
+  const [a, b] = [new TextEncoder().encode(one), new TextEncoder().encode(other)];
+  let difference = a.length ^ b.length;
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    difference |= (a[index] ?? 0) ^ (b[index] ?? 0);
+  }
+  return difference === 0;
+}
+
+/**
+ * Check 4 for a revision that requires a `one_time_code` (Operations 6), at the Company.
+ *
+ * `sent` is the code the Company sent for this revision. `passed` when the approval carries it
+ * (compared in constant time); `missing` when it has no `satisfies` or no `one_time_code`;
+ * `resend` when it asks for a new code, which isn't checked: the Company replaces the revision
+ * or declines the approval; `wrong` otherwise. On `missing` and `wrong` the Company performs
+ * nothing and returns the same revision, with `attempts_remaining` for a wrong code; once none
+ * remain it declines the approval.
+ */
+export function checkOneTimeCode(approval: Approval, sent: string | SecretValue): CodeCheck {
+  const code = approval.satisfies?.one_time_code;
+  if (code === undefined) return "missing";
+  if (code.resend === true) return "resend";
+  const expected = typeof sent === "string" ? sent : sent.reveal();
+  return sameBytes(code.value ?? "", expected) ? "passed" : "wrong";
+}
+
+/**
+ * A message as a Company records or returns it (Operations 8.3): its approval's `satisfies`, which
+ * can carry a one-time code, left out. Anything else unchanged.
+ */
+export function withoutSatisfies<T extends Readonly<Record<string, unknown>>>(message: T): T {
+  const extensions = message.extensions as Record<string, unknown> | undefined;
+  const operations = extensions?.[OPERATIONS_EXTENSION] as Record<string, unknown> | undefined;
+  const approval = operations?.approval as Record<string, unknown> | undefined;
+  if (typeof approval !== "object" || approval === null || !("satisfies" in approval)) return message;
+  const { satisfies: _secret, ...kept } = approval;
+  return {
+    ...message,
+    extensions: { ...extensions, [OPERATIONS_EXTENSION]: { ...operations, approval: kept } },
+  };
+}
+
+async function codeDigest(operationId: string, revision: string, code: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${operationId}\u0000${revision}\u0000${code}`);
+  const hashed = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hashed, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** What the approval carries for an operation's `requires`, as the host gives it (draft 1.1). */
+export interface OneTimeCodeOptions {
+  /**
+   * The code the Company sent, collected in the host's own interface, which shows the Company's
+   * name and the `hint`, outside the model (Operations 8.3).
+   */
+  readonly oneTimeCode?: SecretValue | string;
+  /**
+   * `user` when the User entered it, `agent` when the host read it from the User's own texts or
+   * email with their permission. Default: `user` for `askUser`, `agent` for `approveAsAgent`.
+   */
+  readonly codeSource?: CodeSource;
+  /** Ask for a new code instead of sending one (Operations 3). */
+  readonly resendCode?: boolean;
+}
+
+/**
  * What came of sending an approval.
  *
  * `answered`: the company answered as it would without operations; `answer` is that answer,
@@ -691,9 +814,12 @@ function changedPaths(before: Operation, after: Operation): readonly string[] {
  * nothing since says whether the action was performed, with `operation` when the company
  * answered a retry with one, or the company is still performing it: find out another way, such
  * as from the order in the company's API, before asking the user about the same action again.
+ * `code_rejected` (draft 1.1): the company answered an approval carrying a one-time code with the
+ * same revision, `operation`, maybe with `attempts_remaining`: nothing was performed, and that
+ * code is never sent again; ask the User for the code again.
  */
 export interface ApprovalSent<T> {
-  readonly status: "answered" | "new_revision" | "declined" | "unknown";
+  readonly status: "answered" | "new_revision" | "declined" | "unknown" | "code_rejected";
   readonly answer?: T;
   readonly operation?: Operation;
   readonly declined?: ApprovalDeclined;
@@ -728,7 +854,7 @@ export function agentInstruction(
   return Object.freeze({ text, covers });
 }
 
-export interface AskUserOptions {
+export interface AskUserOptions extends OneTimeCodeOptions {
   readonly organization: Pick<Organization, "name" | "domain">;
   readonly tenantId: string;
   /** Values the agent asked for, keyed by their dotted paths in `terms`. */
@@ -746,7 +872,7 @@ export interface AskUserOptions {
   readonly reference?: string;
 }
 
-export interface ApproveAsAgentOptions {
+export interface ApproveAsAgentOptions extends OneTimeCodeOptions {
   /** The User's instruction the approval rests on, and the host's check of terms against it. */
   readonly instruction: AgentInstruction;
   /** Values the agent asked for, keyed by their dotted paths in `terms`. */
@@ -789,11 +915,52 @@ export class OperationsClient {
    * approval of a new revision of the same action (Operations 5, 6).
    */
   readonly userOnly = new Set<string>();
+  /** Digests of the one-time codes a Company rejected, with their revision: never sent again. */
+  readonly #rejectedCodes = new Set<string>();
 
   constructor(options: OperationsClientOptions) {
     this.#reactor = options.reactor;
     this.#sleep = options.sleep ?? realSleep;
     this.#maxWait = options.maxWait ?? 30;
+  }
+
+  /** What the approval carries for the operation's `requires` (Operations 3, 6, 8.3). */
+  async #satisfies(
+    operation: Operation,
+    options: OneTimeCodeOptions,
+    defaultSource: CodeSource,
+  ): Promise<ApprovalSatisfies | undefined> {
+    const unrecognized = unrecognizedRequirements(operation);
+    if (unrecognized.length > 0) {
+      throw new OperationError(
+        "unsupported_requirement",
+        "The operation requires something this agent can't give: finish another way",
+        { details: { kinds: [...unrecognized] } },
+      );
+    }
+    const given = options.oneTimeCode;
+    if (operation.requires?.one_time_code === undefined) {
+      if (given !== undefined || options.resendCode === true) {
+        // A code goes only in the approval of the operation that asked for it.
+        throw new OperationError("no_code_required", "This revision asks for no one-time code: none is sent");
+      }
+      return undefined;
+    }
+    if (options.resendCode === true) {
+      if (given !== undefined) throw new RangeError("a request for a new code carries no code");
+      return { one_time_code: { resend: true } };
+    }
+    const value = given === undefined ? "" : typeof given === "string" ? given : given.reveal();
+    if (!value) {
+      throw new OperationError(
+        "one_time_code_required",
+        "This revision needs the code the Company sent the User, or resendCode",
+      );
+    }
+    if (this.#rejectedCodes.has(await codeDigest(operation.operation_id, operation.revision, value))) {
+      throw new OperationError("code_rejected", "The Company rejected this code: ask the User for it again");
+    }
+    return { one_time_code: { value, source: options.codeSource ?? defaultSource } };
   }
 
   /**
@@ -820,6 +987,7 @@ export class OperationsClient {
     if (clock.now().getTime() > new Date(operation.expires_at).getTime()) {
       throw new OperationError("revision_expired", "This revision has expired");
     }
+    const satisfies = await this.#satisfies(operation, options, "user");
     const request: ApprovalRequest = {
       actionId: "pap.operations.approve",
       actionName: "Approve an operation",
@@ -832,6 +1000,7 @@ export class OperationsClient {
       expiresAt: new Date(operation.expires_at),
       differences: termsDifferences(operation, options.asked),
       changed: options.replaces === undefined ? [] : changedPaths(options.replaces, operation),
+      ...(operation.requires?.one_time_code === undefined ? {} : { oneTimeCode: operation.requires.one_time_code }),
     };
     if ((await this.#approved(request, options.surface)) !== true) {
       throw new OperationError("not_approved", "The user did not approve");
@@ -844,6 +1013,7 @@ export class OperationsClient {
       approved_at: Math.floor(clock.now().getTime() / 1000),
       ...(options.inputType === undefined ? {} : { input_type: options.inputType }),
       ...(options.reference === undefined ? {} : { reference: options.reference }),
+      ...(satisfies === undefined ? {} : { satisfies }),
     });
   }
 
@@ -862,12 +1032,12 @@ export class OperationsClient {
       this.#reactor,
       "pap.operation.approve_as_agent",
       {},
-      async () => this.#approveAsAgent(operation, options),
+      () => this.#approveAsAgent(operation, options),
       operationResult,
     );
   }
 
-  #approveAsAgent(operation: Operation, options: ApproveAsAgentOptions): Approval {
+  async #approveAsAgent(operation: Operation, options: ApproveAsAgentOptions): Promise<Approval> {
     const instruction = options.instruction;
     if (typeof instruction?.text !== "string" || !instruction.text.trim() || typeof instruction.covers !== "function") {
       throw new RangeError("an agent approval rests on an instruction the User gave");
@@ -894,12 +1064,14 @@ export class OperationsClient {
     if (covered !== true) {
       throw new OperationError("ask_user", "The user's instruction does not clearly cover these terms");
     }
+    const satisfies = await this.#satisfies(operation, options, "agent");
     return parseApproval({
       operation_id: operation.operation_id,
       revision: operation.revision,
       approver: "agent",
       approved_at: Math.floor(clock.now().getTime() / 1000),
       ...(options.reference === undefined ? {} : { reference: options.reference }),
+      ...(satisfies === undefined ? {} : { satisfies }),
     });
   }
 
@@ -977,14 +1149,14 @@ export class OperationsClient {
         if (attempt + 1 < attempts && !(await this.#waited(retryAfter))) break;
         continue;
       }
-      const sent = this.#sent(answer, approval, uncertain);
+      const sent = await this.#sent(answer, approval, uncertain);
       if (sent.askUser) this.userOnly.add(approval.operation_id);
       return sent;
     }
     return { status: "unknown", askUser: false, ...(retryAfter === undefined ? {} : { retryAfter }) };
   }
 
-  #sent<T>(answer: T, approval: Approval, uncertain: boolean): ApprovalSent<T> {
+  async #sent<T>(answer: T, approval: Approval, uncertain: boolean): Promise<ApprovalSent<T>> {
     const carried = answer as
       | { readonly operation?: Operation; readonly declined?: ApprovalDeclined }
       | null
@@ -995,6 +1167,12 @@ export class OperationsClient {
     }
     const operation = carried?.operation;
     if (operation === undefined || operation === null) return { status: "answered", answer, askUser: false };
+    const code = approval.satisfies?.one_time_code;
+    if (operation.revision === approval.revision && code?.value !== undefined) {
+      // Check 4 failed: the code is wrong. Never sent again (Operations 6).
+      this.#rejectedCodes.add(await codeDigest(approval.operation_id, approval.revision, code.value));
+      return { status: "code_rejected", operation, askUser: false };
+    }
     if (operation.revision === approval.revision) {
       // Answering an approval with the revision it names would loop for ever.
       throw new OperationError("invalid_operation", "The company answered an approval with the same revision");

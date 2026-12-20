@@ -217,21 +217,21 @@ repository follows it in two lines:
   (`Poppy-Version: 1.0`, `protocol_version` `1.0`), and every draft addition is
   off until a caller turns it on:
 
-| Draft 1.1 addition                                                          | Turn it on (Python / TypeScript)                                                                                                                    |
-| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.1 as the protocol version (3.4)                                           | `protocol_versions=("1.1",)` on `DiscoveryClient` and `CompanyConfig` / `protocolVersions: ["1.1"]`                                                 |
-| `offline_access` in sign-ins and narrowed refreshes (4.4)                   | `scopes_supported=` on the sign-in clients, `CompanyConfig.offline_access` / `scopesSupported`, `offlineAccess`                                     |
-| Operator signatures at the authorization server (5.3)                       | `WebBotAuthSigner(..., oauth_endpoints=True)`, `OperatorVerifiedAgents` / `oauthEndpoints: true`, `OperatorVerifiedAgents`                          |
-| Replacing a User ID, and a limit on new ones per `client_id` (5.1)          | `replace_user_id`, `CompanyConfig.new_user_ids_per_client` / `replaceUserId`, `newUserIdsPerClient`                                                 |
-| Listed tasks in feedback (9.3), only between two sides that name 1.1        | `CompanyConfig.feedback_tasks`, `FeedbackReport.listed` / `feedbackTasks`, `listedReport`                                                           |
-| The versions every install implements, in the agent's client metadata (4.1) | `client_versions(...)` as `poppy`, read with `fetch_metadata(..., fresh=True)` and `ClientVersions.keeps_any` / `clientVersions`, `keepsAnyVersion` |
-| Terms of service on `apis` and `agent.protocols` entries (3.1)              | `CompanyConfig.tos_uris`, `ApiDescriptor.terms_of_service` / `tosUris`, `termsOfService`                                                            |
-| A recommended company logo, and a placeholder without one (3.1, guides)     | `CompanyConfig.logo_uri`, `Organization.monogram` / `logoUri`, `organizationMonogram`                                                               |
-| Extension claims in the Session JWT (3.3, 5.2), at 1.1 only                 | `session_headers(..., extension_claims=)`, `SessionHttpClient.request(..., extension_claims=)`, `VerifiedSessionJwt.claims_of` / `extensionClaims`, `sessionClaimsOf` |
+| Draft 1.1 addition                                                          | Turn it on (Python / TypeScript)                                                                                                                                                                         |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.1 as the protocol version (3.4)                                           | `protocol_versions=("1.1",)` on `DiscoveryClient` and `CompanyConfig` / `protocolVersions: ["1.1"]`                                                                                                      |
+| `offline_access` in sign-ins and narrowed refreshes (4.4)                   | `scopes_supported=` on the sign-in clients, `CompanyConfig.offline_access` / `scopesSupported`, `offlineAccess`                                                                                          |
+| Operator signatures at the authorization server (5.3)                       | `WebBotAuthSigner(..., oauth_endpoints=True)`, `OperatorVerifiedAgents` / `oauthEndpoints: true`, `OperatorVerifiedAgents`                                                                               |
+| Replacing a User ID, and a limit on new ones per `client_id` (5.1)          | `replace_user_id`, `CompanyConfig.new_user_ids_per_client` / `replaceUserId`, `newUserIdsPerClient`                                                                                                      |
+| Listed tasks in feedback (9.3), only between two sides that name 1.1        | `CompanyConfig.feedback_tasks`, `FeedbackReport.listed` / `feedbackTasks`, `listedReport`                                                                                                                |
+| The versions every install implements, in the agent's client metadata (4.1) | `client_versions(...)` as `poppy`, read with `fetch_metadata(..., fresh=True)` and `ClientVersions.keeps_any` / `clientVersions`, `keepsAnyVersion`                                                      |
+| Terms of service on `apis` and `agent.protocols` entries (3.1)              | `CompanyConfig.tos_uris`, `ApiDescriptor.terms_of_service` / `tosUris`, `termsOfService`                                                                                                                 |
+| A recommended company logo, and a placeholder without one (3.1, guides)     | `CompanyConfig.logo_uri`, `Organization.monogram` / `logoUri`, `organizationMonogram`                                                                                                                    |
+| Extension claims in the Session JWT (3.3, 5.2), at 1.1 only                 | `session_headers(..., extension_claims=)`, `SessionHttpClient.request(..., extension_claims=)`, `VerifiedSessionJwt.claims_of` / `extensionClaims`, `sessionClaimsOf`                                    |
 | One-time codes in operations (Operations 3, 6, 8.1), at 1.1 only            | `ask_user(..., one_time_code=, resend_code=)`, `approve_as_agent(..., one_time_code=)`, `check_one_time_code`, `without_satisfies` / `oneTimeCode`, `resendCode`, `checkOneTimeCode`, `withoutSatisfies` |
-| A `poppy.json` that isn't a JSON object means no document (3)              | `protocol_versions=("1.1",)` on `DiscoveryClient` / `protocolVersions: ["1.1"]`: `no_discovery_document`                                            |
-| No signed-in call after a failed service metadata fetch (4.5)               | a Company whose negotiated version is 1.1: `service_metadata_unavailable`                                                                           |
-| A delegation `iat` rounded down (5.2)                                       | `DelegatedSessionSigner(..., delegation_iat_rounding=)` / `delegationIatRoundingSeconds`                                                          |
+| A `poppy.json` that isn't a JSON object means no document (3)               | `protocol_versions=("1.1",)` on `DiscoveryClient` / `protocolVersions: ["1.1"]`: `no_discovery_document`                                                                                                 |
+| No signed-in call after a failed service metadata fetch (4.5)               | a Company whose negotiated version is 1.1: `service_metadata_unavailable`                                                                                                                                |
+| A delegation `iat` rounded down (5.2)                                       | `DelegatedSessionSigner(..., delegation_iat_rounding=)` / `delegationIatRoundingSeconds`                                                                                                                 |
 
 The conformance suite also carries upstream's company-kit fixes of `d607f4e`
 where they apply to it (the kit's fixes after it, a clearer message for a host
@@ -278,14 +278,17 @@ of the draft: the SDKs don't implement it. What stays open, and why:
 - what a company does with an operation already performing at sign-out: upstream
   leaves it unspecified (its issue #84), so the reference companies let it
   finish, and the SDKs follow upstream once it decides;
+
 - what the host owns rather than the SDK: when to ask the user before calling an
   API or starting a conversation (the SDK gives the terms to link), which
   versions each of an agent's installs runs (the SDK lists only what it
   implements), and the format and size of a company's logo (the SDK checks that
   it is an HTTPS URL);
+
 - upstream kit fixes with nothing to change here: a Session for another User is
   already signed with that User's own delegated key, and the suite reads no
   OpenAPI description by size;
+
 - in Datalayer's services, listed tasks in feedback: they go only between two
   sides that name 1.1, and Datalayer announces 1.0 until upstream publishes 1.1.
 

@@ -940,9 +940,7 @@ class OperationsClient:
             raise OperationError(
                 "code_rejected", "The Company rejected this code: ask the User for it again"
             )
-        return ApprovalSatisfies(
-            one_time_code=OneTimeCodeAnswer(value=value, source=code_source)
-        )
+        return ApprovalSatisfies(one_time_code=OneTimeCodeAnswer(value=value, source=code_source))
 
     @traced("pap.operation.ask_user", after=operation_result)
     async def ask_user(

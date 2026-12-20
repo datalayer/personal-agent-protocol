@@ -406,7 +406,8 @@ class DiscoveryClient:
         """The metadata of a service that accepts only tokens issued for it, or `None` (§4.5).
 
         From 1.1, when the agent uses the Company at a version that defines it
-        (`company.session_version`, `SERVICE_METADATA_ERRORS_SINCE`), metadata whose `resource` is neither `url` nor
+        (`company.session_version`, `SERVICE_METADATA_ERRORS_SINCE`), metadata whose
+        `resource` is neither `url` nor
         `https://{organization.domain}` is `service_metadata_unavailable`, as a timeout,
         another error status or invalid metadata already are: the agent doesn't call the
         service signed in until a later fetch succeeds, so the copy is not kept. At 1.0

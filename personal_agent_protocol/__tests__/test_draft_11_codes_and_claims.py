@@ -45,7 +45,6 @@ from personal_agent_protocol import (
 from personal_agent_protocol.crypto import (
     DelegatedSessionSigner,
     InMemoryDelegatedKeys,
-    delegation_claims,
     jwk_thumbprint,
     rounded_down,
     session_jwt_claims,
@@ -63,7 +62,10 @@ from .test_draft_11 import _serving, _session
 from .test_operations import NOW, SHOP, Script, client_for, returned
 
 GIFT_WRAP = "example.com/gift-wrap"
-CODE = {"hint": "Enter the code we texted to ***1234", "format": {"characters": "digits", "length": 6}}
+CODE = {
+    "hint": "Enter the code we texted to ***1234",
+    "format": {"characters": "digits", "length": 6},
+}
 
 
 def test_every_addition_is_draft_11() -> None:
@@ -138,7 +140,10 @@ async def test_a_session_at_11_signs_the_claims_of_the_extensions_it_declares() 
     assert claims[f"{GIFT_WRAP}/order"] == "ord_7Hk2"
     assert f'"{GIFT_WRAP}";v="1"' in headers["Poppy-Extensions"]
     plain = await session_headers(world.reactor, "GET", url, session=session, token=None)
-    assert not any("/" in name for name in jwt.decode(plain["Poppy-Session"], options={"verify_signature": False}))
+    assert not any(
+        "/" in name
+        for name in jwt.decode(plain["Poppy-Session"], options={"verify_signature": False})
+    )
 
 
 @pytest.mark.asyncio
@@ -175,7 +180,11 @@ async def test_a_company_ignores_claims_it_does_not_recognize_and_keeps_extensio
         claims,
         private,
         algorithm="ES256",
-        headers={"typ": "poppy-session+jwt", "kid": jwk_thumbprint(public), "poppy_dlg": delegation},
+        headers={
+            "typ": "poppy-session+jwt",
+            "kid": jwk_thumbprint(public),
+            "poppy_dlg": delegation,
+        },
     )
     accepted = await world.verify(compact)
     assert accepted.sub == "usr_1" and accepted.extension_claims == {}
@@ -321,7 +330,9 @@ async def test_a_body_that_is_no_json_object_means_no_document_at_11(
             "html.example"
         )
     assert as_10.value.code == at_10
-    agent = DiscoveryClient(reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",))
+    agent = DiscoveryClient(
+        reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",)
+    )
     assert agent.reads_no_document
     with pytest.raises(DiscoveryError) as as_11:
         await agent.discover("html.example")
@@ -332,7 +343,9 @@ async def test_a_body_that_is_no_json_object_means_no_document_at_11(
 async def test_a_json_object_is_still_read_only_as_json_at_11() -> None:
     world = World()
     world.network.add("plain.example", _site(b'{"protocol_version": "1.1"}', "text/plain"))
-    agent = DiscoveryClient(reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",))
+    agent = DiscoveryClient(
+        reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",)
+    )
     with pytest.raises(DiscoveryError) as refused:
         await agent.discover("plain.example")
     assert refused.value.code == "invalid_content_type"
@@ -365,7 +378,9 @@ async def test_metadata_for_another_resource_keeps_the_agent_signed_out_at_11() 
         },
     }
     world.network.add("orders.example", _metadata_site(answer))
-    agent = DiscoveryClient(reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",))
+    agent = DiscoveryClient(
+        reactor=world.reactor, http_client=world.http, protocol_versions=("1.1",)
+    )
     company = await agent.discover("manzanita.example")
     assert company.session_version == "1.1"
     with pytest.raises(DiscoveryError) as refused:
@@ -471,7 +486,12 @@ def test_a_satisfies_not_well_formed_is_left_out() -> None:
         "482910",
     ):
         approval = Approval.model_validate(
-            {"operation_id": "vfy_3Hq8", "revision": "r1", "approver": "user", "satisfies": satisfies}
+            {
+                "operation_id": "vfy_3Hq8",
+                "revision": "r1",
+                "approver": "user",
+                "satisfies": satisfies,
+            }
         )
         assert approval.satisfies is None
         assert check_one_time_code(approval, "482910") == "missing"
@@ -480,7 +500,12 @@ def test_a_satisfies_not_well_formed_is_left_out() -> None:
 def test_the_company_checks_the_code_it_sent() -> None:
     def approval(satisfies: object) -> Approval:
         return Approval.model_validate(
-            {"operation_id": "vfy_3Hq8", "revision": "r1", "approver": "user", "satisfies": satisfies}
+            {
+                "operation_id": "vfy_3Hq8",
+                "revision": "r1",
+                "approver": "user",
+                "satisfies": satisfies,
+            }
         )
 
     right = approval({"one_time_code": {"value": "482910", "source": "user"}})
@@ -575,13 +600,22 @@ async def test_a_wrong_code_returns_the_same_revision_and_is_never_sent_again() 
     with pytest.raises(OperationError) as again:
         await client.ask_user(operation, organization=SHOP, tenant_id="t", one_time_code="111111")
     assert again.value.code == "code_rejected"
-    other = await client.ask_user(operation, organization=SHOP, tenant_id="t", one_time_code="482910")
+    other = await client.ask_user(
+        operation, organization=SHOP, tenant_id="t", one_time_code="482910"
+    )
     assert other.satisfies is not None
     # Without a code, the same revision back is still an error, never a loop.
     with pytest.raises(OperationError) as looping:
-        await client.send(Script(Answer(returned())), Approval.model_validate(
-            {"operation_id": returned().operation_id, "revision": returned().revision, "approver": "user"}
-        ))
+        await client.send(
+            Script(Answer(returned())),
+            Approval.model_validate(
+                {
+                    "operation_id": returned().operation_id,
+                    "revision": returned().revision,
+                    "approver": "user",
+                }
+            ),
+        )
     assert looping.value.code == "invalid_operation"
 
 

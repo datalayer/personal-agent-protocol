@@ -675,9 +675,10 @@ async def test_malformed_reports_are_invalid_request() -> None:
     ]
     for claims in malformed:
         answered = await _post(world, await _signed(world, claims))
-        assert (answered.status_code, answered.json()) == (400, {"error": "invalid_request"}), (
-            claims
-        )
+        assert (answered.status_code, answered.json()) == (
+            400,
+            {"error": "invalid_request"},
+        ), claims
     for body, headers in (
         ("not a jwt", {}),
         (await _signed(world, good, typ="JWT"), {}),

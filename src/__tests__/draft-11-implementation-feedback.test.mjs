@@ -21,6 +21,7 @@ import {
   DiscoveryError,
   FeedbackError,
   IMPLEMENTATION_FEEDBACK_SINCE,
+  IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES,
   IMPLEMENTATION_REPORT_TYPE,
   ImplementationFeedbackClient,
   ImplementationReports,
@@ -34,6 +35,7 @@ import {
   discoverCompany,
   implementationFeedbackAudience,
   implementationFindingKey,
+  implementationFindingsBytes,
   implementationReportClaims,
   implementationReportTarget,
   mcpReference,
@@ -48,9 +50,11 @@ import {
 import {
   ClientPolicies,
   CompanyRateLimits,
+  IMPLEMENTATION_REPORT_MAX_BYTES,
   JoseSigner,
   MemoryReplayCache,
   readImplementationReport,
+  verifyAssertion,
   verifyImplementationReport,
 } from "../../lib/server.js";
 import { manzanita } from "../../lib/demo/manzanita.js";
@@ -757,4 +761,278 @@ test("a report is no client assertion, Session JWT or delegation", async () => {
     headers: { "Poppy-Session": report, "Poppy-Version": "1.1" },
   });
   assert.deepEqual([tasks.status, (await tasks.json()).error], [400, "invalid_session"]);
+});
+
+// What holds whatever the host and the sender do -----------------------------------------
+
+const invalidRequest = (error) =>
+  error instanceof SessionError && error.code === "invalid_request" && error.statusCode === 400;
+
+test("times no date holds are malformed", async () => {
+  const w = await world();
+  const to = await target(w, ["1.1"]);
+  const good = claimsOf(w, to);
+  const last = 253402300799; // 9999-12-31T23:59:59Z: the last date Python's SDK holds.
+  for (const [iat, exp] of [
+    [1e16, 1e16 + 60],
+    [last - 60, last],
+    [-1e16, -1e16 + 60],
+    [-62135596800, -62135596740],
+    [good.iat, 1e300],
+  ]) {
+    const compact = await signed(w, { ...good, iat, exp });
+    assert.throws(() => readImplementationReport(compact), invalidRequest, String(iat));
+    await assert.rejects(
+      verifyImplementationReport(compact, {
+        keys: w.identity.jwks,
+        audiences: ["https://manzanita.example"],
+        now: w.clock.now(),
+        replayCache: new MemoryReplayCache({ clock: w.clock }),
+      }),
+      invalidRequest,
+    );
+    const answered = await post(w, compact);
+    assert.deepEqual([answered.status, await answered.json()], [400, { error: "invalid_request" }], String(iat));
+  }
+  assert.deepEqual(await w.shop.implementationReports(), []);
+});
+
+test("an empty Session header or Authorization is refused as a full one", async () => {
+  const w = await world();
+  const to = await target(w, ["1.1"]);
+  const body = await signed(w, claimsOf(w, to));
+  for (const name of ["poppy-session", "authorization"]) {
+    const answered = await w.shop.handle({
+      method: "POST",
+      url: URI,
+      headers: { "content-type": "application/jwt", [name]: "" },
+      body,
+    });
+    assert.deepEqual([answered.status, answered.body], [400, { error: "invalid_request" }], name);
+  }
+  assert.deepEqual(await w.shop.implementationReports(), []);
+});
+
+test("a report is checked and kept at the time it arrived", async () => {
+  const slow = { clock: undefined };
+  const w = await world({
+    plugins: [
+      {
+        name: "policy",
+        contributes: [
+          {
+            point: ClientPolicies,
+            // A policy that takes longer to answer than a report lives.
+            value: {
+              allows: async () => {
+                slow.clock?.advance(100);
+                return true;
+              },
+            },
+            options: { id: "slow", order: 1 },
+          },
+        ],
+      },
+    ],
+  });
+  const to = await target(w, ["1.1"]);
+  const body = await signed(w, claimsOf(w, to));
+  const arrived = w.clock.now();
+  slow.clock = w.clock;
+  // Valid for 60 seconds from when it was sent, and received at once.
+  assert.equal((await post(w, body)).status, 202);
+  assert.ok(w.clock.now().getTime() - arrived.getTime() >= 100_000);
+  const [stored] = await w.shop.implementationReports();
+  assert.deepEqual([stored.receivedAt, stored.clientId], [arrived.toISOString(), w.identity.clientId]);
+});
+
+test("a key set with both key types and nothing to tell them apart", async () => {
+  const w = await world();
+  const to = await target(w, ["1.1"]);
+  const [now, audiences] = [w.clock.now(), ["https://manzanita.example"]];
+  const rsa = await agentIdentity({ domain: "rsa.example", name: "Rsa", algorithm: "PS384" });
+  const bare = ({ kid: _kid, alg: _alg, ...key }) => key;
+  const [ecJwk, rsaJwk] = [bare(w.identity.jwks.keys[0]), bare(rsa.jwks.keys[0])];
+  const sign = (alg, key) =>
+    new SignJWT(claimsOf(w, to)).setProtectedHeader({ alg, typ: IMPLEMENTATION_REPORT_TYPE }).sign(key);
+  const [es256, ps384] = [await sign("ES256", w.identity.privateKey), await sign("PS384", rsa.privateKey)];
+  for (const keys of [[rsaJwk, ecJwk], [ecJwk, rsaJwk]]) {
+    for (const [compact, algorithm] of [[es256, "ES256"], [ps384, "PS384"]]) {
+      const report = await verifyImplementationReport(compact, { keys: { keys }, audiences, now });
+      assert.equal(report.algorithm, algorithm);
+    }
+  }
+  // A key of the right type that signed nothing is still no signature, and one that can't be
+  // imported doesn't hide the key that signed.
+  const stranger = await agentIdentity({ domain: "stranger.example", name: "Stranger" });
+  await assert.rejects(
+    verifyImplementationReport(es256, { keys: { keys: [rsaJwk, bare(stranger.jwks.keys[0])] }, audiences, now }),
+    invalidRequest,
+  );
+  const broken = { ...ecJwk, x: "AA", y: "AA" };
+  const report = await verifyImplementationReport(es256, { keys: { keys: [broken, ecJwk] }, audiences, now });
+  assert.equal(report.algorithm, "ES256");
+
+  // A client assertion meets the same key set (§4.1).
+  const { findings: _findings, ...claims } = claimsOf(w, to);
+  const assertion = await new SignJWT({ ...claims, sub: w.identity.clientId })
+    .setProtectedHeader({ alg: "ES256" })
+    .sign(w.identity.privateKey);
+  const verified = await verifyAssertion(assertion, {
+    keys: { keys: [rsaJwk, ecJwk] },
+    issuer: w.identity.clientId,
+    audience: "https://manzanita.example",
+    replayCache: new MemoryReplayCache({ clock: w.clock }),
+    now,
+  });
+  assert.equal(verified.sub, w.identity.clientId);
+});
+
+test("flushes at once send a company one report", async () => {
+  const w = await world();
+  const to = await target(w, ["1.1"]);
+  // The network takes its time: whoever else is flushing runs meanwhile.
+  const slow = async (input, init) => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return w.fetch(input, init);
+  };
+  const reports = new ImplementationReports();
+  reports.note(to.domain, SCOPE, { now: w.clock.now() });
+  reports.note(to.domain, PROMPT, { now: w.clock.now() });
+  const sent = await Promise.all([1, 2, 3].map(() => client(w, { fetch: slow }).flush(to, reports)));
+  assert.deepEqual(
+    sent.map((findings) => findings.length).sort(),
+    [0, 0, 2],
+  );
+  const stored = await w.shop.implementationReports();
+  assert.deepEqual(stored.map((report) => report.findings.length), [2]);
+
+  // A flush that failed lets the next one in, its findings still waiting.
+  const other = new ImplementationReports();
+  const unlisted = { summary: "An API nobody lists", references: [mcpReference("https://manzanita.example/unlisted", "x")] };
+  other.note(to.domain, unlisted, { now: w.clock.now() });
+  await assert.rejects(client(w).flush(to, other), RangeError);
+  await assert.rejects(client(w).flush(to, other), RangeError);
+  assert.deepEqual(other.due(to.domain, { now: w.clock.now() }), [unlisted]);
+  // Another Company's report doesn't wait for this one's.
+  let release;
+  const held = other.exclusive(to.domain, () => new Promise((resolve) => (release = resolve)));
+  assert.equal(await other.exclusive("other.example", async () => "ran"), "ran");
+  release("done");
+  assert.equal(await held, "done");
+});
+
+test("a finding has the same key in both SDKs", () => {
+  // The values Python's `ImplementationFinding.key` gives the same findings
+  // (`test_draft_11_implementation_feedback.py`): characters outside ASCII, in and beyond the
+  // Basic Multilingual Plane, are written the same way before they are hashed.
+  const told = {
+    summary: "Cancel 😀 fails: orders:write is 订单",
+    references: [
+      poppyReference(POPPY, "/auth/scopes/订单:写/😀"),
+      mcpReference("https://manzanita.example/mcp", "annuler_é\u007f𝒳"),
+    ],
+  };
+  assert.equal(implementationFindingKey(told), "794f2cbf668effbe6b917ce692edce565b7c1aa6f14ed5de4cb7bbc7855bf8ea");
+  assert.equal(
+    implementationFindingKey({ summary: "😀" }),
+    "8b2cfb8577b91321282f09376d244c6c497b62d39d0ceaf4cd150742b38027f2",
+  );
+  // And the same size in a report, which is what a batch is cut by: 2 for the array's brackets.
+  assert.deepEqual(
+    [implementationFindingsBytes([told]), implementationFindingsBytes([{ summary: "😀" }])],
+    [311 + 2, 26 + 2],
+  );
+});
+
+test("lengths are counted in characters", async () => {
+  const w = await world();
+  const to = await target(w, ["1.1"]);
+  // 200 and 4,000 characters, each two UTF-16 code units: within the limits, as in Python.
+  const wide = { summary: "😀".repeat(200), description: "𝒳".repeat(4000) };
+  assert.deepEqual(parseImplementationFinding(wide), wide);
+  assert.deepEqual(parseImplementationFinding({ summary: "😀".repeat(101) }), { summary: "😀".repeat(101) });
+  const compact = await signed(w, { ...claimsOf(w, to), findings: [wide] });
+  assert.deepEqual(readImplementationReport(compact).findings, [wide]);
+  assert.equal((await post(w, compact)).status, 202);
+  for (const finding of [{ summary: "😀".repeat(201) }, { summary: "x", description: "𝒳".repeat(4001) }]) {
+    assert.throws(() => parseImplementationFinding(finding), ProtocolValidationError);
+    const refused = await signed(w, { ...claimsOf(w, to), findings: [finding] });
+    assert.throws(() => readImplementationReport(refused), invalidRequest);
+  }
+});
+
+test("a report is cut to the size a company reads", async () => {
+  const w = await world();
+  const to = await target(w, ["1.1"]);
+  const [sender, reports] = [client(w), new ImplementationReports()];
+  const { domain } = to;
+  const now = () => ({ now: w.clock.now() });
+  // 50 findings a report may hold by their count, and not by their size.
+  const cjk = Array.from({ length: 50 }, (_, index) => ({
+    summary: `问题 ${index}`,
+    description: "订".repeat(4000),
+  }));
+  assert.ok(implementationFindingsBytes(cjk) > IMPLEMENTATION_REPORT_MAX_BYTES);
+  assert.throws(
+    () => implementationReportClaims({ clientId: w.identity.clientId, target: to, findings: cjk, now: w.clock.now() }),
+    /bytes/u,
+  );
+  for (const finding of cjk) assert.equal(reports.note(domain, finding, now()), true);
+
+  // The same cut as Python's SDK makes: 14, of 336,649 bytes.
+  const first = reports.due(domain, now());
+  assert.deepEqual(first, cjk.slice(0, 14));
+  assert.equal(implementationFindingsBytes(first), 336649);
+  assert.equal(implementationFindingsBytes(cjk.slice(0, 15)), 360696);
+  assert.ok(360696 > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES);
+  // The company takes each report, and the queue empties, oldest first.
+  const sent = [];
+  for (const size of [14, 14, 14, 8]) {
+    const batch = await sender.flush(to, reports);
+    assert.equal(batch.length, size);
+    sent.push(...batch);
+    w.clock.advance(86400);
+  }
+  assert.deepEqual(sent, cjk);
+  assert.deepEqual(await sender.flush(to, reports), []);
+  assert.deepEqual(
+    (await w.shop.implementationReports()).map((report) => report.findings.length),
+    [14, 14, 14, 8],
+  );
+
+  // The longest finding its limits allow fits in a report alone, with room to spare, so none
+  // waits forever; one that wouldn't fit, whatever its references hold, is no finding.
+  const longest = {
+    summary: "😀".repeat(200),
+    description: "𝒳".repeat(4000),
+    references: Array.from({ length: 10 }, (_, index) =>
+      poppyReference(`${POPPY}?${"é".repeat(2000)}${index}`, `/${"订".repeat(2000)}`),
+    ),
+  };
+  assert.ok(implementationFindingsBytes([longest]) < IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES);
+  const alone = new ImplementationReports();
+  alone.note(domain, longest, now());
+  assert.deepEqual(alone.due(domain, now()), [longest]);
+  for (const reference of [
+    { type: "poppy", url: POPPY, pointer: `/${"a".repeat(360448)}` },
+    { type: "web", url: `https://manzanita.example/${"a".repeat(360448)}` },
+  ]) {
+    assert.throws(() => parseImplementationFinding({ summary: "x", references: [reference] }), ProtocolValidationError);
+    assert.throws(() => alone.note(domain, { summary: "x", references: [reference] }, now()), ProtocolValidationError);
+  }
+
+  // A full report in compact serialization is within what a company reads, with room for the
+  // longest signature a company accepts and a long `kid`.
+  const filled = [
+    ...Array.from({ length: 14 }, (_, index) => ({ summary: `p${index}`, description: "订".repeat(4000) })),
+    { summary: "q", description: "订".repeat(3980) },
+  ];
+  assert.equal(implementationFindingsBytes(filled), IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES - 54);
+  const claims = implementationReportClaims({ clientId: w.identity.clientId, target: to, findings: filled, now: w.clock.now() });
+  const compact = (await w.identity.signer.sign(claims, { purpose: "implementation_report" })).reveal();
+  assert.ok(compact.length < IMPLEMENTATION_REPORT_MAX_BYTES - 16 * 1024);
+  // As Python's signer writes it, every character outside ASCII escaped: the longest form.
+  const escaped = Math.ceil(((IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES + 2048) * 4) / 3) + 1024 + 683;
+  assert.ok(escaped < IMPLEMENTATION_REPORT_MAX_BYTES - 16 * 1024);
 });

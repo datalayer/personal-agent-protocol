@@ -5710,7 +5710,11 @@ class CompanyService:
         Answered 202 with no body. The text is kept as data, never acted on.
         """
 
-        if request.headers.get(SESSION_HEADER) or request.headers.get("authorization"):
+        # When the report arrived: what it is verified against and kept with, however long
+        # the client policy and the key set take to answer.
+        received_at = self._now()
+        # Present, even empty: a request that carries either header is refused.
+        if SESSION_HEADER in request.headers or "authorization" in request.headers:
             raise _RefusedError(400, "invalid_request")
         await self._public_admitted(request)
         media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -5741,7 +5745,7 @@ class CompanyService:
                 compact,
                 keys=keys,
                 audiences=audiences,
-                now=self._now(),
+                now=received_at,
                 replay_cache=self._replay(),
             )
             client_id = report.issuer
@@ -5752,7 +5756,7 @@ class CompanyService:
             findings=report.findings,
             claimed_issuer=report.issuer,
             client_id=client_id,
-            received_at=self._now(),
+            received_at=received_at,
         )
         await self.store.put(IMPLEMENTATION_REPORT, stored.report_id, stored.to_json())
         return CompanyResponse(202, None, {"Cache-Control": "no-store"})

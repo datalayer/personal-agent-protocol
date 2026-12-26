@@ -55,8 +55,9 @@
  * ```
  *
  * `ImplementationReports` keeps what was reported: each problem once, not again to the same
- * Company within 30 days, at most one report a day for each Company. A Personal Agent whose
- * keys sign blindly, or whose `client_id` stands for a single User, sends none.
+ * Company within 30 days, at most one report a day for each Company, each report within the
+ * size a Company reads. A Personal Agent whose keys sign blindly, or whose `client_id` stands
+ * for a single User, sends none.
  */
 import type { ReactorPlatformView } from "@datalayer/reactor";
 
@@ -283,6 +284,15 @@ export const IMPLEMENTATION_FINDING_MAX_REFERENCES = 10;
  */
 export const IMPLEMENTATION_REPORT_INTERVAL_SECONDS = 24 * 60 * 60;
 export const IMPLEMENTATION_FINDING_INTERVAL_SECONDS = 30 * 24 * 60 * 60;
+/**
+ * The most bytes the `findings` of one report take, counted as compact JSON with every
+ * non-ASCII character escaped (`\uXXXX`), the longest form a signer writes them in. A Company
+ * reads a report of at most 512 KiB in JWT compact serialization, base64url making four bytes
+ * of three: 352 KiB of findings leave about 32 KiB for the header, the other claims and the
+ * signature. A finding always fits in a report alone (`parseImplementationFinding` refuses one
+ * that wouldn't), so none waits forever.
+ */
+export const IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES = 352 * 1024;
 /** The media type of the request body: the report in JWT compact serialization (§3.5). */
 export const IMPLEMENTATION_REPORT_CONTENT_TYPE = "application/jwt";
 /** The longest a report is valid for: as a client assertion, at most 5 minutes (§3.5, §4.1). */
@@ -398,22 +408,29 @@ export function webReference(url: string): ImplementationReference {
 }
 
 /**
- * A finding to send, checked: `summary` 1..200, `description` 1..4000 when given, at most 10
- * references, and nothing else. What comes back is the finding as the report carries it.
+ * A finding to send, checked: `summary` 1..200 characters, `description` 1..4000 when given
+ * (characters as Python counts them, an emoji one, not the two code units it takes), at most 10
+ * references, nothing else, and of a size that fits in a report alone
+ * (`IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES`). What comes back is the finding as the report
+ * carries it.
  */
 export function parseImplementationFinding(value: ImplementationFinding): ImplementationFinding {
   if (typeof value !== "object" || value === null || Object.keys(value).some((key) => !FINDING_NAMES.has(key))) {
     throw invalidFinding("a finding has summary, description and references, only");
   }
   const { summary, description, references } = value;
-  if (typeof summary !== "string" || summary.length < 1 || summary.length > IMPLEMENTATION_FINDING_SUMMARY_MAX_LENGTH) {
+  if (
+    typeof summary !== "string" ||
+    summary.length < 1 ||
+    [...summary].length > IMPLEMENTATION_FINDING_SUMMARY_MAX_LENGTH
+  ) {
     throw invalidFinding("summary is 1 to 200 characters");
   }
   if (
     description !== undefined &&
     (typeof description !== "string" ||
       description.length < 1 ||
-      description.length > IMPLEMENTATION_FINDING_DESCRIPTION_MAX_LENGTH)
+      [...description].length > IMPLEMENTATION_FINDING_DESCRIPTION_MAX_LENGTH)
   ) {
     throw invalidFinding("description is 1 to 4000 characters");
   }
@@ -423,29 +440,33 @@ export function parseImplementationFinding(value: ImplementationFinding): Implem
   ) {
     throw invalidFinding("a finding has at most 10 references");
   }
-  return {
+  const checked: ImplementationFinding = {
     summary,
     ...(description === undefined ? {} : { description }),
     ...(references === undefined || references.length === 0
       ? {}
       : { references: references.map(parseImplementationReference) }),
   };
+  // Whatever its references hold, a finding fits in a report alone.
+  if (2 + findingBytes(checked) > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES) {
+    throw invalidFinding(`a finding takes at most ${IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES} bytes in a report`);
+  }
+  return checked;
 }
 
-/** JSON as Python's `json.dumps` writes it with `ensure_ascii`, keys sorted. */
+/**
+ * JSON as Python's `json.dumps` writes it with `ensure_ascii`, keys sorted: byte for byte, so
+ * what is hashed or measured from it is the same in both SDKs.
+ */
 function pythonJson(value: unknown, compact: boolean): string {
   const [item, key] = compact ? [",", ":"] : [", ", ": "];
+  // Each UTF-16 code unit past `~` as `\uxxxx`, DEL included as Python escapes it, a character
+  // beyond the Basic Multilingual Plane as its two surrogates: the pattern has no `u` flag, so
+  // it matches code units.
   const text = (given: string): string =>
-    JSON.stringify(given).replace(/[\u0080-\uffff]/gu, (char) =>
-      [...char]
-        .flatMap((point) => {
-          const code = point.codePointAt(0) as number;
-          if (code < 0x10000) return [code];
-          const offset = code - 0x10000;
-          return [0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff)];
-        })
-        .map((unit) => `\\u${unit.toString(16).padStart(4, "0")}`)
-        .join(""),
+    JSON.stringify(given).replace(
+      /[\u007f-\uffff]/g,
+      (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
     );
   if (typeof value === "string") return text(value);
   if (Array.isArray(value)) return `[${value.map((entry) => pythonJson(entry, compact)).join(item)}]`;
@@ -516,6 +537,22 @@ export function implementationFindingKey(finding: ImplementationFinding): string
   return sha256Hex(new TextEncoder().encode(pythonJson(told, true)));
 }
 
+/** The bytes one checked finding takes in a report: ASCII only, so its length. */
+function findingBytes(finding: ImplementationFinding): number {
+  return pythonJson(finding, true).length;
+}
+
+/**
+ * The bytes `findings` take in a report: the `findings` array as compact JSON with every
+ * non-ASCII character escaped, the longest form a signer writes it in, and the same count as
+ * Python's `implementation_findings_bytes`. A report holds at most
+ * `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` of them.
+ */
+export function implementationFindingsBytes(findings: readonly ImplementationFinding[]): number {
+  const sizes = findings.map((finding) => findingBytes(parseImplementationFinding(finding)));
+  return 2 + sizes.reduce((total, size) => total + size, 0) + Math.max(sizes.length - 1, 0);
+}
+
 function findingStrings(finding: ImplementationFinding): string[] {
   const values = [finding.summary, finding.description ?? ""];
   for (const reference of finding.references ?? []) values.push(...Object.values(reference).map(String));
@@ -560,7 +597,9 @@ export interface ImplementationReportClaimsOptions {
  * `iss` is the Personal Agent's `client_id`; `aud` `https://{organization.domain}` of the
  * document the report is about, one string; `iat`, `exp` and `jti` as in a client assertion,
  * the `jti` drawn here; `protocol_version` the version the agent implements that is compatible
- * with the document's; `findings`, one to 50.
+ * with the document's; `findings`, one to 50, of at most
+ * `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` together: more would make a report longer than a
+ * Company reads.
  */
 export function implementationReportClaims(
   options: ImplementationReportClaimsOptions,
@@ -573,6 +612,10 @@ export function implementationReportClaims(
   if (!(count > 0 && count <= IMPLEMENTATION_REPORT_MAX_FINDINGS)) {
     throw new RangeError(`a report holds one to ${IMPLEMENTATION_REPORT_MAX_FINDINGS} findings`);
   }
+  const findings = options.findings.map(parseImplementationFinding);
+  if (implementationFindingsBytes(findings) > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES) {
+    throw new RangeError(`a report's findings take at most ${IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES} bytes`);
+  }
   const random = options.randomBytes ?? ((length) => globalThis.crypto.getRandomValues(new Uint8Array(length)));
   const entropy = random(16);
   if (entropy.length < 16) throw new RangeError("a report's jti needs at least 128 random bits");
@@ -584,7 +627,7 @@ export function implementationReportClaims(
     exp: issuedAt + lifetime,
     jti: base64Url(entropy),
     protocol_version: options.target.protocol_version,
-    findings: options.findings.map(parseImplementationFinding),
+    findings,
   };
 }
 
@@ -632,12 +675,16 @@ export function checkImplementationFindings(
  *
  * `note` keeps a finding for a Company's next report, unless the same problem (its key) is
  * waiting already or was reported to that Company within 30 days: each problem once, not once
- * for each User, Session, or attempt. `due` gives the findings to send now, at most 50, and
- * none when a report went to the Company within a day; `sent` records that they went. Kept by
- * domain, with nothing about a User. A Personal Agent with more than one process keeps the same
- * three methods over its own storage.
+ * for each User, Session, or attempt. `due` gives the findings to send now, the oldest first,
+ * at most 50 and at most `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` of them, and none when a
+ * report went to the Company within a day; `sent` records that they went; `exclusive` runs
+ * what goes from `due` to `sent`, one at a time for each Company, so two flushes at once send
+ * a Company one report, not the same findings twice. Kept by domain, with nothing about a User.
+ * A Personal Agent with more than one process keeps the same four methods over its own storage,
+ * `exclusive` then excluding its other processes too.
  */
 export class ImplementationReports {
+  readonly #sending = new Map<string, Promise<void>>();
   readonly #waiting = new Map<string, Map<string, ImplementationFinding>>();
   readonly #reported = new Map<string, Map<string, number>>();
   readonly #lastReport = new Map<string, number>();
@@ -662,13 +709,46 @@ export class ImplementationReports {
     return true;
   }
 
-  /** The findings to send `domain` now: none within a day of the last report. */
+  /**
+   * The findings to send `domain` now: none within a day of the last report.
+   *
+   * The oldest first, as many as one report holds: at most 50, and at most
+   * `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` together. The rest wait for the next report. The
+   * first always fits, so a waiting finding is sent in the end.
+   */
   due(domain: string, options: { readonly now: Date }): readonly ImplementationFinding[] {
     const last = this.#lastReport.get(domain);
     if (last !== undefined && options.now.getTime() - last < IMPLEMENTATION_REPORT_INTERVAL_SECONDS * 1000) {
       return [];
     }
-    return [...(this.#waiting.get(domain)?.values() ?? [])].slice(0, IMPLEMENTATION_REPORT_MAX_FINDINGS);
+    const batch: ImplementationFinding[] = [];
+    let bytes = 2;
+    for (const finding of this.#waiting.get(domain)?.values() ?? []) {
+      bytes += findingBytes(finding) + (batch.length === 0 ? 0 : 1);
+      if (batch.length === IMPLEMENTATION_REPORT_MAX_FINDINGS || bytes > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES) {
+        break;
+      }
+      batch.push(finding);
+    }
+    return batch;
+  }
+
+  /**
+   * Run `send`, which makes and sends a report about `domain` (from `due` to `sent`), once
+   * every earlier one for that Company has finished: one at a time for each Company, whoever
+   * flushes. What `send` returns or throws is the caller's; a failure lets the next one in.
+   */
+  exclusive<T>(domain: string, send: () => Promise<T>): Promise<T> {
+    const result = (this.#sending.get(domain) ?? Promise.resolve()).then(send);
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#sending.set(domain, settled);
+    void settled.then(() => {
+      if (this.#sending.get(domain) === settled) this.#sending.delete(domain);
+    });
+    return result;
   }
 
   /** A report with `findings` went to `domain`: they wait no longer. */
@@ -821,19 +901,22 @@ export class ImplementationFeedbackClient {
   /**
    * Send the findings `reports` holds for the Company as one report, and return them: none,
    * and nothing sent, when none is waiting or a report went within a day. A refusal leaves
-   * them waiting.
+   * them waiting. Flushes that share `reports` take turns for a Company, so the second finds
+   * what the first sent already gone.
    */
   async flush(
     target: ImplementationFeedbackTarget,
     reports: ImplementationReports,
     options: { readonly withheld?: Iterable<string>; readonly signal?: AbortSignal } = {},
   ): Promise<readonly ImplementationFinding[]> {
-    const now = this.#now();
-    const findings = reports.due(target.domain, { now });
-    if (findings.length === 0) return [];
-    await this.report(target, findings, options);
-    reports.sent(target.domain, findings, { now });
-    return findings;
+    return reports.exclusive(target.domain, async () => {
+      const now = this.#now();
+      const findings = reports.due(target.domain, { now });
+      if (findings.length === 0) return [];
+      await this.report(target, findings, options);
+      reports.sent(target.domain, findings, { now });
+      return findings;
+    });
   }
 
   #now(): Date {

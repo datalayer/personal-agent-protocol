@@ -76,6 +76,28 @@ the addition off until a caller names 1.1.
   reporting a task the Company lists as excluded (`-08`), the host's choice of findings.
 - In Node the report is sent after the URL safety check, without socket pinning, as the other
   fetches are.
+- Hardening of implementation feedback, the same in both SDKs:
+  - *Sending.* The report never carries the host client's credentials: in Python an
+    `httpx.AsyncClient` built with `auth=` no longer adds `Authorization` back when the request
+    is sent. Flushes that share an `ImplementationReports` take turns for a Company
+    (`ImplementationReports.exclusive`, held from `due` to `sent`), so two at once send one
+    report, not the same findings twice. A report's findings take at most
+    `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` (352 KiB as JSON with every non-ASCII character
+    escaped, counted by `implementation_findings_bytes`, `implementationFindingsBytes`), which
+    keeps the signed report under the 512 KiB a Company reads: `due` cuts the batch by size as
+    well as by count, `implementation_report_claims` refuses more, and a finding that wouldn't
+    fit in a report alone is refused when it is made, so none waits forever.
+  - *The same in both languages.* `summary` (200) and `description` (4,000) are counted in
+    characters, an emoji one, in TypeScript as in Python; a finding's key is the same for text
+    beyond the Basic Multilingual Plane (TypeScript wrote it unescaped before it hashed it); a
+    report's `iat` and `exp` are dates from 0001-01-02 to 9999-12-31, anything else
+    `invalid_request` (TypeScript took `iat` 1e16 for a time that never expires; Python
+    failed on the last seconds of 9999, with no `invalid_request`).
+  - *A Company.* An empty Session header or `Authorization` header is refused as a full one.
+    The time a report arrived is read once, before the client policy and the key set are
+    asked, and is what the report is verified against and kept with. A key set with EC and RSA
+    keys carrying neither `alg` nor `kid` verifies reports and client assertions in either
+    algorithm: a key of the other type is skipped, as is one that can't be loaded.
 
 ## 1.1.0a5 (2026-12-20)
 

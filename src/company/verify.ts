@@ -45,6 +45,15 @@ import type { ReplayCache } from "./points.js";
  * required from 1.0.
  */
 const ALGORITHMS = new Set(["ES256", "PS384"]);
+
+/**
+ * Whether `key` is of the type `algorithm` verifies with (RFC 7518 §3.1): an EC key on P-256
+ * for `ES256`, an RSA key for `PS384`. A key of the other type is not a candidate: a key set
+ * may hold both, with neither `alg` nor `kid` to tell them apart.
+ */
+function keyTypeFits(key: Readonly<Record<string, unknown>>, algorithm: string): boolean {
+  return algorithm === "ES256" ? key.kty === "EC" && key.crv === "P-256" : key.kty === "RSA";
+}
 /**
  * The RSA key sizes accepted for `PS384`, in bits (guides, *Signing and verifying JWTs*): 2048 to
  * 4096. A smaller key is weak, a larger one costly to verify.
@@ -166,6 +175,7 @@ async function decode(
   for (const key of keys.keys) {
     if (kid !== undefined && key.kid !== undefined && key.kid !== kid) continue;
     if (key.alg !== undefined && key.alg !== algorithm) continue;
+    if (!keyTypeFits(key, algorithm)) continue;
     if (!keySizeAccepted(key)) continue;
     const publicKey = await importJWK({ ...key } as JWK, algorithm);
     try {
@@ -191,9 +201,16 @@ async function decode(
 
 /**
  * The longest implementation report a company reads, in bytes of compact JWT (§3.5): 50
- * findings of 4,000 characters, their references, and the signature fit well within it.
+ * findings of 4,000 ASCII characters, their references, and the signature fit well within it.
+ * The SDK's sender keeps each report under it, whatever script its findings are in.
  */
 export const IMPLEMENTATION_REPORT_MAX_BYTES = 512 * 1024;
+/**
+ * The NumericDates a report's `iat` and `exp` may be: 0001-01-02 to 9999-12-31, in seconds
+ * since the epoch. Every date in between, with the skew added or removed, is one a `Date`
+ * holds, and Python's `datetime`, so both SDKs refuse the same reports.
+ */
+const NUMERIC_DATE_RANGE = [-62135510400, 253402214400] as const;
 const MAX_FINDINGS = 50;
 const MAX_REFERENCES = 10;
 const SUMMARY_MAX = 200;
@@ -234,13 +251,14 @@ function malformed(message: string, cause?: unknown): SessionError {
 function readFinding(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) throw malformed("A finding is an object");
   const { summary, description } = value;
-  if (typeof summary !== "string" || summary.length === 0 || summary.length > SUMMARY_MAX) {
+  // Characters as Python counts them: an emoji is one, not the two code units it takes.
+  if (typeof summary !== "string" || summary.length === 0 || [...summary].length > SUMMARY_MAX) {
     throw malformed("A finding's summary is at most 200 characters");
   }
   if (
     description !== undefined &&
     description !== null &&
-    (typeof description !== "string" || description.length > DESCRIPTION_MAX)
+    (typeof description !== "string" || [...description].length > DESCRIPTION_MAX)
   ) {
     throw malformed("A finding's description is at most 4,000 characters");
   }
@@ -304,8 +322,8 @@ export function readImplementationReport(compact: SecretValue | string): Impleme
     issuerUrl?.protocol !== "https:" ||
     typeof aud !== "string" ||
     typeof jti !== "string" ||
-    jti.length < MIN_JTI ||
-    jti.length > 256 ||
+    [...jti].length < MIN_JTI ||
+    [...jti].length > 256 ||
     typeof version !== "string" ||
     "sub" in claims
   ) {
@@ -322,6 +340,12 @@ export function readImplementationReport(compact: SecretValue | string): Impleme
     throw malformed("The report's version or times are invalid");
   }
   const [issued, expires] = [Math.trunc(iat), Math.trunc(exp)];
+  // A time no `Date` holds would compare as neither before nor after any other, and its
+  // `jti` would never leave the replay cache.
+  const [earliest, latest] = NUMERIC_DATE_RANGE;
+  if (issued < earliest || issued > latest || expires < earliest || expires > latest) {
+    throw malformed("The report's version or times are invalid");
+  }
   if (expires - issued > MAX_LIFETIME_SECONDS || expires <= issued) {
     throw malformed("The report's lifetime is invalid");
   }
@@ -379,9 +403,16 @@ export async function verifyImplementationReport(
   for (const key of options.keys.keys) {
     if (report.keyId !== undefined && key.kid !== undefined && key.kid !== report.keyId) continue;
     if (key.alg !== undefined && key.alg !== report.algorithm) continue;
+    if (!keyTypeFits(key, report.algorithm)) continue;
     if (!keySizeAccepted(key)) continue;
+    let publicKey: Awaited<ReturnType<typeof importJWK>>;
     try {
-      const publicKey = await importJWK({ ...key } as JWK, report.algorithm);
+      publicKey = await importJWK({ ...key } as JWK, report.algorithm);
+    } catch {
+      // A key that can't be imported signed nothing: the next one may have.
+      continue;
+    }
+    try {
       await compactVerify(value, publicKey, { algorithms: [report.algorithm] });
     } catch (cause) {
       if (cause instanceof joseErrors.JWSSignatureVerificationFailed) continue;

@@ -106,6 +106,7 @@ from .errors import (
 )
 from .feedback import (
     IMPLEMENTATION_FINDING_INTERVAL,
+    IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES,
     IMPLEMENTATION_REPORT_INTERVAL,
     IMPLEMENTATION_REPORT_MAX_FINDINGS,
     FeedbackClient,
@@ -116,6 +117,7 @@ from .feedback import (
     ImplementationReference,
     ImplementationReports,
     check_implementation_findings,
+    implementation_findings_bytes,
     implementation_report_claims,
     implementation_report_target,
 )
@@ -397,6 +399,7 @@ __all__ = [
     "EXTENSION_CLAIMS_SINCE",
     "IMPLEMENTATION_FEEDBACK_SINCE",
     "IMPLEMENTATION_FINDING_INTERVAL",
+    "IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES",
     "IMPLEMENTATION_REPORT_INTERVAL",
     "IMPLEMENTATION_REPORT_MAX_FINDINGS",
     "JWT_CLIENT_ASSERTION",
@@ -648,6 +651,7 @@ __all__ = [
     "fetch_ucp_profile",
     "generate_pairwise_user_id",
     "generate_request_id",
+    "implementation_findings_bytes",
     "implementation_report_claims",
     "implementation_report_target",
     "is_loopback_redirect",

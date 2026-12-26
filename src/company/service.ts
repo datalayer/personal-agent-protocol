@@ -6165,7 +6165,11 @@ export class CompanyService {
    * data, never acted on.
    */
   async #implementationFeedback(request: CompanyRequest): Promise<CompanyResponse> {
-    if (request.headers[SESSION_HEADER] || request.headers.authorization) {
+    // When the report arrived: what it is verified against and kept with, however long the
+    // client policy and the key set take to answer.
+    const receivedAt = this.#now();
+    // Present, even empty: a request that carries either header is refused.
+    if (request.headers[SESSION_HEADER] !== undefined || request.headers.authorization !== undefined) {
       throw new Refused(400, "invalid_request");
     }
     await this.#publicAdmitted(request);
@@ -6197,7 +6201,7 @@ export class CompanyService {
       report = await verifyImplementationReport(compact, {
         keys,
         audiences: audiences.keys(),
-        now: this.#now(),
+        now: receivedAt,
         replayCache: this.#replay(),
       });
       clientId = report.issuer;
@@ -6209,7 +6213,7 @@ export class CompanyService {
       findings: report.findings,
       claimedIssuer: report.issuer,
       ...(clientId === undefined ? {} : { clientId }),
-      receivedAt: this.#now().toISOString(),
+      receivedAt: receivedAt.toISOString(),
     };
     await this.store.put(RecordKinds.implementationReport, stored.reportId, json(stored));
     return { status: 202, headers: { ...NO_STORE } };

@@ -62,12 +62,14 @@ if target is not None:
 ```
 
 `ImplementationReports` keeps what was reported: each problem once, not again to the same
-Company within 30 days, at most one report a day for each Company. A Personal Agent
-whose keys sign blindly, or whose `client_id` stands for a single User, sends none.
+Company within 30 days, at most one report a day for each Company, each report within
+the size a Company reads. A Personal Agent whose keys sign blindly, or whose `client_id`
+stands for a single User, sends none.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -276,6 +278,13 @@ IMPLEMENTATION_FINDING_MAX_REFERENCES = 10
 #: the same problem to it again within `IMPLEMENTATION_FINDING_INTERVAL` (§3.5, SHOULD).
 IMPLEMENTATION_REPORT_INTERVAL = timedelta(days=1)
 IMPLEMENTATION_FINDING_INTERVAL = timedelta(days=30)
+#: The most bytes the `findings` of one report take, counted as compact JSON with every
+#: non-ASCII character escaped (`\uXXXX`), the longest form a signer writes them in. A
+#: Company reads a report of at most 512 KiB in JWT compact serialization, base64url
+#: making four bytes of three: 352 KiB of findings leave about 32 KiB for the header, the
+#: other claims and the signature. A finding always fits in a report alone
+#: (`ImplementationFinding` refuses one that wouldn't), so none waits forever.
+IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES = 352 * 1024
 #: The media type of the request body: the report in JWT compact serialization (§3.5).
 IMPLEMENTATION_REPORT_CONTENT_TYPE = "application/jwt"
 #: The longest a report is valid for: as a client assertion, at most 5 minutes (§3.5, §4.1).
@@ -296,6 +305,9 @@ _JSON_POINTER = re.compile(r"^(/([^~]|~[01])*)*$")
 _COMPACT_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
 #: Headers an implementation report never carries (§3.5).
 _NEVER_SENT = ("cookie", "authorization", "dpop", "poppy-session", "poppy-version")
+#: Sent in place of the host client's `auth`, which would add `Authorization` back to a
+#: request built without it: this one adds nothing.
+_NO_AUTH = httpx.Auth()
 
 
 class ImplementationReference(ProtocolModel):
@@ -319,7 +331,10 @@ class ImplementationReference(ProtocolModel):
     @field_validator("url")
     @classmethod
     def validate_url(cls, value: str) -> str:
-        parsed = httpx.URL(value) if browser_safe(value) else None
+        try:
+            parsed = httpx.URL(value) if browser_safe(value) else None
+        except httpx.InvalidURL:
+            parsed = None
         if parsed is None or parsed.scheme != "https" or not parsed.host or parsed.userinfo:
             raise ValueError("a reference URL must be an HTTPS URL without user information")
         return value
@@ -386,6 +401,23 @@ class ImplementationFinding(ProtocolModel):
         default=(), max_length=IMPLEMENTATION_FINDING_MAX_REFERENCES
     )
 
+    @model_validator(mode="after")
+    def validate_size(self) -> ImplementationFinding:
+        # Whatever its references hold, a finding fits in a report alone.
+        if implementation_findings_bytes((self,)) > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES:
+            raise ValueError(
+                f"a finding takes at most {IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES} bytes"
+                " in a report"
+            )
+        return self
+
+    @property
+    def size(self) -> int:
+        """The bytes the finding takes in a report, as `implementation_findings_bytes`
+        counts them."""
+
+        return len(json.dumps(self.body(), separators=(",", ":")))
+
     def body(self) -> dict[str, object]:
         """The finding as the report carries it: only the fields it has."""
 
@@ -417,6 +449,15 @@ class ImplementationFinding(ProtocolModel):
         for reference in self.references:
             values.extend(str(value) for value in reference.body().values())
         return tuple(values)
+
+
+def implementation_findings_bytes(findings: Iterable[ImplementationFinding]) -> int:
+    """The bytes `findings` take in a report: the `findings` array as compact JSON with
+    every non-ASCII character escaped, the longest form a signer writes it in. A report
+    holds at most `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` of them."""
+
+    sizes = [finding.size for finding in findings]
+    return 2 + sum(sizes) + max(len(sizes) - 1, 0)
 
 
 def implementation_report_target(
@@ -455,13 +496,19 @@ def implementation_report_claims(
     `iss` is the Personal Agent's `client_id`; `aud` `https://{organization.domain}` of
     the document the report is about, one string; `iat`, `exp` and `jti` as in a client
     assertion, the `jti` drawn here; `protocol_version` the version the agent implements
-    that is compatible with the document's; `findings`, one to 50.
+    that is compatible with the document's; `findings`, one to 50, of at most
+    `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` together: more would make a report longer
+    than a Company reads.
     """
 
     if not 0 < lifetime_seconds <= IMPLEMENTATION_REPORT_MAX_LIFETIME_SECONDS:
         raise ValueError("a report's lifetime is between 1 and 300 seconds")
     if not 0 < len(findings) <= IMPLEMENTATION_REPORT_MAX_FINDINGS:
         raise ValueError(f"a report holds one to {IMPLEMENTATION_REPORT_MAX_FINDINGS} findings")
+    if implementation_findings_bytes(findings) > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES:
+        raise ValueError(
+            f"a report's findings take at most {IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES} bytes"
+        )
     issued = now or datetime.now(timezone.utc)
     if issued.tzinfo is None:
         raise ValueError("a report's time must include a timezone")
@@ -524,12 +571,16 @@ class ImplementationReports:
     `note` keeps a finding for a Company's next report, unless the same problem (its
     `key`) is waiting already or was reported to that Company within 30 days: each problem
     once, not once for each User, Session, or attempt. `due` gives the findings to send
-    now, at most 50, and none when a report went to the Company within a day; `sent`
-    records that they went. Kept by domain, with nothing about a User. A Personal Agent
-    with more than one process keeps the same three methods over its own storage.
+    now, the oldest first, at most 50 and at most `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES`
+    of them, and none when a report went to the Company within a day; `sent` records that
+    they went; `exclusive` is held from `due` to `sent`, so two flushes at once send a
+    Company one report, not the same findings twice. Kept by domain, with nothing about a
+    User. A Personal Agent with more than one process keeps the same four methods over its
+    own storage, `exclusive` then excluding its other processes too.
     """
 
     def __init__(self) -> None:
+        self._sending: dict[str, asyncio.Lock] = {}
         self._waiting: dict[str, dict[str, ImplementationFinding]] = {}
         self._reported: dict[str, dict[str, datetime]] = {}
         self._last_report: dict[str, datetime] = {}
@@ -548,13 +599,32 @@ class ImplementationReports:
         return True
 
     def due(self, domain: str, *, now: datetime) -> tuple[ImplementationFinding, ...]:
-        """The findings to send `domain` now: none within a day of the last report."""
+        """The findings to send `domain` now: none within a day of the last report.
+
+        The oldest first, as many as one report holds: at most 50, and at most
+        `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` together. The rest wait for the next
+        report. The first always fits, so a waiting finding is sent in the end.
+        """
 
         last = self._last_report.get(domain)
         if last is not None and now - last < IMPLEMENTATION_REPORT_INTERVAL:
             return ()
-        waiting = tuple(self._waiting.get(domain, {}).values())
-        return waiting[:IMPLEMENTATION_REPORT_MAX_FINDINGS]
+        batch: list[ImplementationFinding] = []
+        for finding in self._waiting.get(domain, {}).values():
+            if (
+                len(batch) == IMPLEMENTATION_REPORT_MAX_FINDINGS
+                or implementation_findings_bytes((*batch, finding))
+                > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES
+            ):
+                break
+            batch.append(finding)
+        return tuple(batch)
+
+    def exclusive(self, domain: str) -> asyncio.Lock:
+        """Held (`async with`) while a report about `domain` is made and sent, from `due`
+        to `sent`: one at a time for each Company, whoever flushes."""
+
+        return self._sending.setdefault(domain, asyncio.Lock())
 
     def sent(
         self, domain: str, findings: Sequence[ImplementationFinding], *, now: datetime
@@ -661,13 +731,16 @@ class ImplementationFeedbackClient:
             content=compact.get_secret_value().encode(),
             headers={"Content-Type": IMPLEMENTATION_REPORT_CONTENT_TYPE},
         )
-        # No Session header, access token or cookies, whatever the host's client holds.
+        # No Session header, access token or cookies, whatever the host's client holds:
+        # neither its default headers nor its `auth`, which runs when the request is sent.
         for name in _NEVER_SENT:
             if name in request.headers:
                 del request.headers[name]
         try:
             async with pinned(approved):
-                response = await send_bounded(self.http, request, max_bytes=self.max_response_bytes)
+                response = await send_bounded(
+                    self.http, request, max_bytes=self.max_response_bytes, auth=_NO_AUTH
+                )
         except httpx.HTTPError as exc:
             raise FeedbackError(
                 "request_failed", "the implementation report could not be sent"
@@ -693,15 +766,17 @@ class ImplementationFeedbackClient:
     ) -> tuple[ImplementationFinding, ...]:
         """Send the findings `reports` holds for the Company as one report, and return
         them: none, and nothing sent, when none is waiting or a report went within a day.
-        A refusal leaves them waiting."""
+        A refusal leaves them waiting. Flushes that share `reports` take turns for a
+        Company, so the second finds what the first sent already gone."""
 
-        now = self._now()
-        findings = reports.due(target.domain, now=now)
-        if not findings:
-            return ()
-        await self.report(target, findings, withheld=withheld)
-        reports.sent(target.domain, findings, now=now)
-        return findings
+        async with reports.exclusive(target.domain):
+            now = self._now()
+            findings = reports.due(target.domain, now=now)
+            if not findings:
+                return ()
+            await self.report(target, findings, withheld=withheld)
+            reports.sent(target.domain, findings, now=now)
+            return findings
 
     def _now(self) -> datetime:
         clock = optional_contribution(self.reactor, CLOCKS, "clock")
@@ -728,6 +803,7 @@ __all__ = [
     "IMPLEMENTATION_FINDING_MAX_REFERENCES",
     "IMPLEMENTATION_FINDING_SUMMARY_MAX_LENGTH",
     "IMPLEMENTATION_REPORT_CONTENT_TYPE",
+    "IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES",
     "IMPLEMENTATION_REPORT_INTERVAL",
     "IMPLEMENTATION_REPORT_MAX_FINDINGS",
     "FeedbackClient",
@@ -738,6 +814,7 @@ __all__ = [
     "ImplementationReference",
     "ImplementationReports",
     "check_implementation_findings",
+    "implementation_findings_bytes",
     "implementation_report_claims",
     "implementation_report_target",
 ]

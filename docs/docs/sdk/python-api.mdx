@@ -126,7 +126,9 @@ Unknown or internal symbols are deliberately excluded.
 - [`IdentityError`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/errors.py) — Class. Personal-agent metadata or public keys could not be verified safely.
 - [`IMPLEMENTATION_FEEDBACK_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `IMPLEMENTATION_FEEDBACK_SINCE` constant.
 - [`IMPLEMENTATION_FINDING_INTERVAL`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_FINDING_INTERVAL` constant.
+- [`implementation_findings_bytes`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. The bytes `findings` take in a report: the `findings` array as compact JSON with
 - [`implementation_report_claims`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. The unsigned claims of an implementation report (§3.5): no `sub`, so no token
+- [`IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` constant.
 - [`IMPLEMENTATION_REPORT_INTERVAL`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_REPORT_INTERVAL` constant.
 - [`IMPLEMENTATION_REPORT_MAX_FINDINGS`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_REPORT_MAX_FINDINGS` constant.
 - [`implementation_report_target`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. Where to send implementation reports about what discovery found (§3, §3.5), or `None`.

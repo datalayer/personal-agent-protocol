@@ -331,8 +331,9 @@ It is off until the agent names 1.1 (`protocol_versions=("1.1",)`,
   holds one, or anything that reads as a JWT, is refused before it is signed.
 - **When.** Keep findings in an `ImplementationReports` (`note`), and send them with
   `ImplementationFeedbackClient.flush(target, reports)`: each problem once, not again
-  to the same company within 30 days, one report with up to 50 findings, at most one
-  report a day for each company. A review of a company's setup goes as one report
+  to the same company within 30 days, one report with up to 50 findings and no longer
+  than a company reads (the rest wait for the next one), at most one report a day for
+  each company, also when two flushes run at once. A review of a company's setup goes as one report
   with a finding for each problem (`report(target, findings)`). Don't report a task
   the company lists as excluded.
 - **How it is sent.** A JWT, `poppy-implementation-report+jwt`, signed by `pap.signer`

@@ -13,6 +13,7 @@ is unchanged.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import timedelta
@@ -27,6 +28,7 @@ from reactor import PluginManifest  # type: ignore[import-untyped]
 
 from personal_agent_protocol import (
     IMPLEMENTATION_FEEDBACK_SINCE,
+    IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES,
     SIGNERS,
     DiscoveryClient,
     DiscoveryError,
@@ -40,6 +42,7 @@ from personal_agent_protocol import (
     SessionClient,
     SessionError,
     check_implementation_findings,
+    implementation_findings_bytes,
     implementation_report_claims,
     implementation_report_target,
 )
@@ -47,10 +50,13 @@ from personal_agent_protocol.blind import BlindJoseSigner, RsaBlindSigningKey
 from personal_agent_protocol.company import (
     COMPANY_RATE_LIMITS,
     CompanyConfig,
+    CompanyRequest,
     read_implementation_report,
+    verify_assertion,
     verify_implementation_report,
 )
-from personal_agent_protocol.company.points import MemoryReplayCache
+from personal_agent_protocol.company.points import CLIENT_POLICIES, MemoryReplayCache
+from personal_agent_protocol.company.verify import IMPLEMENTATION_REPORT_MAX_BYTES
 from personal_agent_protocol.crypto import IMPLEMENTATION_REPORT_TYPE, JoseSigner
 from personal_agent_protocol.demo.kit import personal_agent_reactor
 from personal_agent_protocol.demo.manzanita import CONFIG, manzanita
@@ -723,8 +729,6 @@ async def test_a_report_is_verified_before_it_is_attributed() -> None:
 
 @pytest.mark.asyncio
 async def test_a_report_from_an_agent_the_company_does_not_accept_is_recorded_unverified() -> None:
-    from personal_agent_protocol.company.points import CLIENT_POLICIES
-
     world = World()
     _at_11(world)
     target = await _target(world, "1.1")
@@ -841,3 +845,312 @@ async def test_a_report_is_no_client_assertion_session_jwt_or_delegation() -> No
         headers={"Poppy-Session": report, "Poppy-Version": "1.1"},
     )
     assert (tasks.status_code, tasks.json()["error"]) == (400, "invalid_session")
+
+
+# What holds whatever the host and the sender do ---------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_host_clients_auth_headers_and_cookies_are_never_sent() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    # A host's client that authenticates every request it sends, three ways.
+    world.http.auth = httpx.BasicAuth("ada", "a-password")
+    world.http.headers["Authorization"] = "Bearer host-token"
+    world.http.headers["Poppy-Session"] = "x.y.z"
+    world.http.cookies.set("session", "1", domain="manzanita.example")
+    sent = _spy(world)
+    await _client(world).report(target, [SCOPE])
+    (request,) = [request for request in sent if str(request.url) == URI]
+    for name in ("authorization", "cookie", "poppy-session", "dpop"):
+        assert name not in request.headers, name
+    # The company refuses a report with `Authorization`: this one is recorded.
+    assert len(await world.shop.implementation_reports()) == 1
+
+
+@pytest.mark.asyncio
+async def test_times_no_date_holds_are_malformed() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    good = _claims(world, target)
+    last = 253402300799  # 9999-12-31T23:59:59Z: a date, and no later one can be told from it.
+    for iat, exp in (
+        (1e16, 1e16 + 60),
+        (last - 60, last),
+        (-1e16, -1e16 + 60),
+        (-62135596800, -62135596740),
+        (good["iat"], 1e300),
+    ):
+        compact = await _signed(world, {**good, "iat": iat, "exp": exp})
+        with pytest.raises(SessionError, match="invalid_request"):
+            read_implementation_report(compact)
+        answered = await _post(world, compact)
+        assert (answered.status_code, answered.json()) == (400, {"error": "invalid_request"}), iat
+    assert await world.shop.implementation_reports() == ()
+
+
+@pytest.mark.asyncio
+async def test_an_empty_session_header_or_authorization_is_refused_as_a_full_one() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    body = await _signed(world, _claims(world, target))
+    for name in ("poppy-session", "authorization"):
+        answered = await world.shop.handle(
+            CompanyRequest(
+                method="POST",
+                url=URI,
+                headers={"content-type": "application/jwt", name: ""},
+                body=body.encode(),
+            )
+        )
+        assert (answered.status, answered.body) == (400, {"error": "invalid_request"}), name
+    assert await world.shop.implementation_reports() == ()
+
+
+@pytest.mark.asyncio
+async def test_a_report_is_checked_and_kept_at_the_time_it_arrived() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+
+    class Slow:
+        """A policy that takes longer to answer than a report lives."""
+
+        async def allows(self, client_id: str) -> bool:
+            world.clock.advance(100)
+            return True
+
+    class Policy:
+        def provide_contributions(self, contributions: Any) -> None:
+            contributions.contribute(CLIENT_POLICIES, Slow(), contribution_id="slow", order=-1)
+
+    world.shop.reactor.register_plugin(PluginManifest(name="policy", version="1"), Policy())
+    arrived = world.clock.now()
+    # Valid for 60 seconds from when it was sent, and received at once.
+    answered = await _post(world, await _signed(world, _claims(world, target)))
+    assert answered.status_code == 202
+    (stored,) = await world.shop.implementation_reports()
+    assert stored.received_at == arrived and stored.client_id == world.atlas.client_id
+
+
+@pytest.mark.asyncio
+async def test_a_key_set_with_both_key_types_and_nothing_to_tell_them_apart() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    now, domains = world.clock.now(), ["https://manzanita.example"]
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    rsa_jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))
+    ec_jwk = {
+        name: value
+        for name, value in world.atlas.jwks["keys"][0].items()
+        if name not in {"kid", "alg"}
+    }
+    assert "alg" not in rsa_jwk and "kid" not in rsa_jwk
+
+    es256 = jwt.encode(
+        _claims(world, target),
+        world.atlas.private_key,
+        algorithm="ES256",
+        headers={"typ": IMPLEMENTATION_REPORT_TYPE},
+    )
+    ps384 = (
+        await JoseSigner(private, algorithm="PS384").sign(
+            _claims(world, target), purpose="implementation_report"
+        )
+    ).get_secret_value()
+    for keys in ([rsa_jwk, ec_jwk], [ec_jwk, rsa_jwk]):
+        both = JsonWebKeySet.model_validate({"keys": keys})
+        for compact, algorithm in ((es256, "ES256"), (ps384, "PS384")):
+            report = await verify_implementation_report(
+                compact, keys=both, audiences=domains, now=now
+            )
+            assert report.algorithm == algorithm
+    # A key of the right type that signed nothing is still no signature.
+    stranger = JsonWebKeySet.model_validate(
+        {"keys": [rsa_jwk, {**World().atlas.jwks["keys"][0], "kid": None, "alg": None}]}
+    )
+    with pytest.raises(SessionError, match="invalid_request"):
+        await verify_implementation_report(es256, keys=stranger, audiences=domains, now=now)
+
+    # A client assertion meets the same key set (§4.1).
+    assertion = {
+        **{name: value for name, value in _claims(world, target).items() if name != "findings"},
+        "sub": world.atlas.client_id,
+    }
+    claims = await verify_assertion(
+        jwt.encode(assertion, world.atlas.private_key, algorithm="ES256"),
+        keys=JsonWebKeySet.model_validate({"keys": [rsa_jwk, ec_jwk]}),
+        issuer=world.atlas.client_id,
+        audience="https://manzanita.example",
+        replay_cache=MemoryReplayCache(world.clock),
+        now=now,
+    )
+    assert claims["sub"] == world.atlas.client_id
+
+
+@pytest.mark.asyncio
+async def test_flushes_at_once_send_a_company_one_report() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    original = world.http._transport.handle_async_request  # type: ignore[attr-defined]
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        # The network takes its time: whoever else is flushing runs meanwhile.
+        await asyncio.sleep(0.01)
+        return await original(request)
+
+    world.http._transport.handle_async_request = slow  # type: ignore[attr-defined,method-assign]
+    reports = ImplementationReports()
+    reports.note(target.domain, SCOPE, now=world.clock.now())
+    reports.note(target.domain, PROMPT, now=world.clock.now())
+    sent = await asyncio.gather(*(_client(world).flush(target, reports) for _ in range(3)))
+    assert sorted(sent, key=len) == [(), (), (SCOPE, PROMPT)]
+    (stored,) = await world.shop.implementation_reports()
+    assert len(stored.findings) == 2
+
+    # A flush that failed lets the next one in, its findings still waiting.
+    other = ImplementationReports()
+    unlisted = ImplementationFinding(
+        summary="An API nobody lists",
+        references=(ImplementationReference.mcp("https://manzanita.example/unlisted", "x"),),
+    )
+    other.note(target.domain, unlisted, now=world.clock.now())
+    with pytest.raises(ValueError, match="poppy.json lists"):
+        await _client(world).flush(target, other)
+    assert not other.exclusive(target.domain).locked()
+    assert other.due(target.domain, now=world.clock.now()) == (unlisted,)
+    # Another Company's report doesn't wait for this one's.
+    assert other.exclusive("other.example") is not other.exclusive(target.domain)
+
+
+def test_a_finding_has_the_same_key_in_both_sdks() -> None:
+    # The values `implementationFindingKey` gives the same findings in the TypeScript SDK
+    # (`draft-11-implementation-feedback.test.mjs`): characters outside ASCII, in and
+    # beyond the Basic Multilingual Plane, are written the same way before they are hashed.
+    told = ImplementationFinding(
+        summary="Cancel 😀 fails: orders:write is 订单",
+        references=(
+            ImplementationReference.poppy(POPPY, "/auth/scopes/订单:写/😀"),
+            ImplementationReference.mcp(
+                "https://manzanita.example/mcp", "annuler_é\u007f\U0001d4b3"
+            ),
+        ),
+    )
+    assert told.key == "794f2cbf668effbe6b917ce692edce565b7c1aa6f14ed5de4cb7bbc7855bf8ea"
+    assert (
+        ImplementationFinding(summary="😀").key
+        == "8b2cfb8577b91321282f09376d244c6c497b62d39d0ceaf4cd150742b38027f2"
+    )
+    # And the same size in a report, which is what a batch is cut by.
+    assert (told.size, ImplementationFinding(summary="😀").size) == (311, 26)
+
+
+@pytest.mark.asyncio
+async def test_lengths_are_counted_in_characters() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    # 200 and 4,000 characters, each two UTF-16 code units: within the limits.
+    wide = ImplementationFinding(summary="😀" * 200, description="\U0001d4b3" * 4000)
+    claims = {**_claims(world, target), "findings": [wide.body()]}
+    assert read_implementation_report(await _signed(world, claims)).findings == (wide.body(),)
+    for finding in ({"summary": "😀" * 201}, {"summary": "x", "description": "\U0001d4b3" * 4001}):
+        with pytest.raises(SessionError, match="invalid_request"):
+            read_implementation_report(
+                await _signed(world, {**_claims(world, target), "findings": [finding]})
+            )
+        with pytest.raises(ValidationError):
+            ImplementationFinding(**finding)
+
+
+@pytest.mark.asyncio
+async def test_a_report_is_cut_to_the_size_a_company_reads() -> None:
+    world = World()
+    _at_11(world)
+    target = await _target(world, "1.1")
+    assert target is not None
+    client, reports, domain = _client(world), ImplementationReports(), target.domain
+    # 50 findings a report may hold by their count, and not by their size.
+    cjk = [ImplementationFinding(summary=f"问题 {i}", description="订" * 4000) for i in range(50)]
+    assert implementation_findings_bytes(cjk) > IMPLEMENTATION_REPORT_MAX_BYTES
+    with pytest.raises(ValueError, match="bytes"):
+        implementation_report_claims(
+            client_id=world.atlas.client_id, target=target, findings=cjk, now=world.clock.now()
+        )
+    for finding in cjk:
+        assert reports.note(domain, finding, now=world.clock.now()) is True
+
+    first = reports.due(domain, now=world.clock.now())
+    assert first == tuple(cjk[:14])
+    assert implementation_findings_bytes(first) <= IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES
+    assert implementation_findings_bytes(cjk[:15]) > IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES
+    # The count is of the `findings` array as the signer writes it.
+    assert implementation_findings_bytes(first) == len(
+        json.dumps([finding.body() for finding in first], separators=(",", ":"))
+    )
+    # The company takes each report, and the queue empties, oldest first.
+    sent: list[ImplementationFinding] = []
+    for size in (14, 14, 14, 8):
+        batch = await client.flush(target, reports)
+        assert len(batch) == size
+        sent.extend(batch)
+        world.clock.advance(timedelta(days=1).total_seconds())
+    assert sent == cjk and await client.flush(target, reports) == ()
+    assert [len(stored.findings) for stored in await world.shop.implementation_reports()] == [
+        14,
+        14,
+        14,
+        8,
+    ]
+
+    # The longest finding its limits allow fits in a report alone, with room to spare, so
+    # none waits forever; one that wouldn't fit, whatever its references hold, is no finding.
+    longest = ImplementationFinding(
+        summary="😀" * 200,
+        description="\U0001d4b3" * 4000,
+        references=tuple(
+            ImplementationReference.poppy(f"{POPPY}?{'é' * 2000}{i}", "/" + "订" * 2000)
+            for i in range(10)
+        ),
+    )
+    assert implementation_findings_bytes([longest]) < IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES
+    alone = ImplementationReports()
+    alone.note(domain, longest, now=world.clock.now())
+    assert alone.due(domain, now=world.clock.now()) == (longest,)
+    for reference in (
+        lambda: ImplementationReference.poppy(POPPY, "/" + "a" * 360448),
+        lambda: ImplementationReference.web("https://manzanita.example/" + "a" * 360448),
+    ):
+        with pytest.raises(ValidationError):
+            ImplementationFinding(summary="x", references=(reference(),))
+
+    # A full report in compact serialization, signed with the longest signature a company
+    # accepts (PS384, 4096 bits), is within what a company reads.
+    private = rsa.generate_private_key(public_exponent=65537, key_size=4096)
+    filled = [
+        ImplementationFinding(summary=f"p{i}", description="订" * 4000) for i in range(14)
+    ] + [ImplementationFinding(summary="q", description="订" * 3980)]
+    assert (
+        IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES - 64
+        < implementation_findings_bytes(filled)
+        <= IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES
+    )
+    claims = implementation_report_claims(
+        client_id=world.atlas.client_id, target=target, findings=filled, now=world.clock.now()
+    )
+    compact = await JoseSigner(private, algorithm="PS384", key_id="k" * 256).sign(
+        claims, purpose="implementation_report"
+    )
+    assert len(compact.get_secret_value()) < IMPLEMENTATION_REPORT_MAX_BYTES - 16 * 1024

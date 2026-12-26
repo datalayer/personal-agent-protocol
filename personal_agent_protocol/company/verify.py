@@ -43,6 +43,10 @@ from .points import ReplayCache
 #: Companies accept client assertions and delegations signed with these (§4.1, §5.2): both
 #: are required from 1.0.
 _ALGORITHMS = ("ES256", "PS384")
+#: The key type each verifies with (RFC 7518 §3.1). A key of the other type is not a
+#: candidate: a key set may hold both, with neither `alg` nor `kid` to tell them apart.
+#: An EC key is on P-256, `ES256`'s curve, or `JsonWebKey` refuses it.
+_KEY_TYPES = {"ES256": "EC", "PS384": "RSA"}
 #: The RSA key sizes accepted for `PS384`, in bits (guides, *Signing and verifying JWTs*):
 #: 2048 to 4096. A smaller key is weak, a larger one costly to verify.
 RSA_KEY_BITS = (2048, 4096)
@@ -136,6 +140,8 @@ def _decode(
             continue
         if key.alg is not None and key.alg != algorithm:
             continue
+        if key.kty != _KEY_TYPES[algorithm]:
+            continue
         jwk_value = json.loads(key.model_dump_json(exclude_none=True))
         if not _key_size_accepted(jwk_value):
             continue
@@ -161,8 +167,13 @@ def _decode(
 
 
 #: The longest implementation report a company reads, in bytes of compact JWT (§3.5): 50
-#: findings of 4,000 characters, their references, and the signature fit well within it.
+#: findings of 4,000 ASCII characters, their references, and the signature fit well within
+#: it. The SDK's sender keeps each report under it, whatever script its findings are in.
 IMPLEMENTATION_REPORT_MAX_BYTES = 512 * 1024
+#: The NumericDates a report's `iat` and `exp` may be: 0001-01-02 to 9999-12-31, in
+#: seconds since the epoch. Every date in between, with the skew added or removed, is one
+#: `datetime` holds, and JavaScript's `Date`, so both SDKs refuse the same reports.
+_NUMERIC_DATE_RANGE = (-62135510400, 253402214400)
 _MAX_FINDINGS = 50
 _MAX_REFERENCES = 10
 _SUMMARY_MAX = 200
@@ -277,6 +288,9 @@ def read_implementation_report(compact: SecretStr | str) -> ImplementationReport
             for name in ("iat", "exp")
         ):
             raise TypeError("iat and exp are NumericDate")
+        low, high = _NUMERIC_DATE_RANGE
+        if not all(low <= int(claims[name]) <= high for name in ("iat", "exp")):
+            raise ValueError("iat and exp are dates a report can be checked against")
         issued = datetime.fromtimestamp(int(claims["iat"]), timezone.utc)
         expires = datetime.fromtimestamp(int(claims["exp"]), timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError) as exc:
@@ -333,11 +347,17 @@ async def verify_implementation_report(  # noqa: C901 - one check per claim, in 
             continue
         if key.alg is not None and key.alg != report.algorithm:
             continue
+        if key.kty != _KEY_TYPES[report.algorithm]:
+            continue
         jwk_value = json.loads(key.model_dump_json(exclude_none=True))
         if not _key_size_accepted(jwk_value):
             continue
         try:
             public = jwt.PyJWK.from_dict(jwk_value, algorithm=report.algorithm).key
+        except (jwt.PyJWTError, ValueError, TypeError):
+            # A key that can't be loaded signed nothing: the next one may have.
+            continue
+        try:
             jwt.decode(
                 value,
                 public,

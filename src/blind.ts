@@ -204,6 +204,8 @@ export interface BlindJoseSignerOptions {
  * blindly, each with a `jti` the device drew.
  */
 export class BlindJoseSigner implements Signer {
+  /** A key in `jwks_uri` that signs whatever a device sends it (§10.7): no implementation report (§3.5). */
+  readonly signsBlindly = true;
   readonly #key: BlindSigningKey;
   readonly #publicKey: JWK;
   readonly #n: bigint;
@@ -233,6 +235,15 @@ export class BlindJoseSigner implements Signer {
     const typ = SIGNER_TYPES[options.purpose];
     if (typ === undefined) {
       throw new ProofError("unknown_purpose", `Nothing is signed for ${options.purpose}`);
+    }
+    if (options.purpose === "implementation_report") {
+      // The agent's systems would sign it seeing the Company in `aud`, or the report wouldn't
+      // show the agent sent it: a Personal Agent whose keys sign blindly sends none, and
+      // reports problems in a Session instead (§3.5, §10.7).
+      throw new ProofError(
+        "implementation_reports_not_allowed",
+        "A Personal Agent whose keys sign blindly sends no implementation report",
+      );
     }
     const { jti } = claims;
     if (typeof jti !== "string" || jti.length < MIN_JTI_LENGTH) {

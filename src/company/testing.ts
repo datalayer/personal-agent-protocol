@@ -54,6 +54,7 @@ import {
   type SignInAttempts,
   type StoredConversation,
   type StoredFeedback,
+  type StoredImplementationReport,
   type StoredOperation,
   type StoredRecord,
   type StoredSession,
@@ -245,6 +246,14 @@ export function recordSamples(now: Date): Readonly<Record<string, JsonObject>> {
       pairwiseUserId: "u",
       receivedAt: now.toISOString(),
     } satisfies StoredFeedback,
+    [RecordKinds.implementationReport]: {
+      reportId: "ir_1",
+      domain: "manzanita.example",
+      protocolVersion: "1.1",
+      findings: [{ summary: "orders:write doesn't mention cancellations" }],
+      claimedIssuer: "https://atlas.example/agent.json",
+      receivedAt: now.toISOString(),
+    } satisfies StoredImplementationReport,
     [RecordKinds.idempotency]: {
       digest: "digest",
       status: 200,

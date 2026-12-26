@@ -410,7 +410,7 @@ export function createPapCorePlugin(options: PapCoreOptions = {}) {
   }
   return definePlugin({
     name: "@datalayer/personal-agent-protocol-core",
-    version: "1.1.0-alpha.5",
+    version: "1.1.0-alpha.6",
     contributionPoints: [
       DiscoveryTransports,
       UrlSafetyPolicies,

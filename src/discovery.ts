@@ -14,6 +14,7 @@ import {
   chooseProtocolVersion,
   chosenVersion,
   companySessionVersion,
+  implementationFeedbackTarget,
   implementedProtocolVersions,
   companyIssuer,
   companyResource,
@@ -42,6 +43,13 @@ import {
   type UrlSafetyPolicy,
 } from "./reactor.js";
 import { traced } from "./telemetry.js";
+
+/**
+ * The member of a `domain_not_authorized` error's `details` that holds, as JSON, the
+ * `ImplementationFeedbackTarget` of the document that failed the issuer check (§3, §3.5):
+ * `implementationReportTarget` reads it.
+ */
+export const IMPLEMENTATION_FEEDBACK_DETAIL = "implementation_feedback";
 import type { ReactorPlatformView } from "@datalayer/reactor";
 
 export interface DiscoveryOptions {
@@ -435,9 +443,12 @@ async function discover(domain: string, options: DiscoveryOptions): Promise<Disc
     );
   }
   const chosen = chosenVersion(document, implemented);
+  let versionDocumentUrl: string | undefined;
   if (chosen !== undefined && chosen !== document.protocol_version) {
+    versionDocumentUrl = document.supported_versions[chosen] as string;
     document = await versionDocument(document, chosen, discovery.finalUrl, read, implemented);
   }
+  const readAt = versionDocumentUrl === undefined ? {} : { versionDocumentUrl };
   const resourceMetadata = await domainResourceMetadata(document, read);
   if (resourceMetadata === undefined || resourceMetadata.authorization_servers.length === 0) {
     // The only way to no issuer: 404, or metadata that lists none (§3.2).
@@ -449,6 +460,7 @@ async function discover(domain: string, options: DiscoveryOptions): Promise<Disc
       document,
       ...(resourceMetadata === undefined ? {} : { resourceMetadata }),
       implementedVersions,
+      ...readAt,
     };
   }
 
@@ -470,9 +482,20 @@ async function discover(domain: string, options: DiscoveryOptions): Promise<Disc
   }
   // `https://{domain}` exactly, the host ignoring case (§3.2, RFC 9728 §3.3).
   if (!listsResource(oauthMetadata, document.organization.domain)) {
+    // The document passed the host check and fails this one: a likely mistake in a first
+    // integration. It is used to send an implementation report about it, and for nothing else
+    // (§3, §3.5, from 1.1).
+    const target = implementationFeedbackTarget(document, {
+      documentUrls: [
+        discovery.finalUrl.toString(),
+        ...(versionDocumentUrl === undefined ? [] : [versionDocumentUrl]),
+      ],
+      implemented,
+    });
     throw new DiscoveryError(
       "domain_not_authorized",
       "OAuth metadata does not authorize the discovered company domain",
+      target === undefined ? {} : { details: { [IMPLEMENTATION_FEEDBACK_DETAIL]: target } },
     );
   }
   return {
@@ -481,6 +504,7 @@ async function discover(domain: string, options: DiscoveryOptions): Promise<Disc
     resourceMetadata,
     oauthMetadata,
     implementedVersions,
+    ...readAt,
   };
 }
 

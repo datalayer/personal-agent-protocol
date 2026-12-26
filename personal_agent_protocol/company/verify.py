@@ -12,7 +12,7 @@ import hmac
 import json
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -25,6 +25,7 @@ from ..crypto import (
     DELEGATION_TYPE,
     DPOP_ALGORITHM,
     DPOP_PROOF_TYPE,
+    IMPLEMENTATION_REPORT_TYPE,
     SESSION_ID,
     SESSION_JWT_ALGORITHM,
     SESSION_JWT_TYPE,
@@ -35,13 +36,17 @@ from ..crypto import (
 )
 from ..errors import ProofError, SessionError
 from ..extensions import claim_extension
-from ..models import ClientMetadata, JsonWebKeySet
+from ..models import ClientMetadata, JsonWebKeySet, parse_version
 from ..urls import browser_safe
 from .points import ReplayCache
 
 #: Companies accept client assertions and delegations signed with these (§4.1, §5.2): both
 #: are required from 1.0.
 _ALGORITHMS = ("ES256", "PS384")
+#: The key type each verifies with (RFC 7518 §3.1). A key of the other type is not a
+#: candidate: a key set may hold both, with neither `alg` nor `kid` to tell them apart.
+#: An EC key is on P-256, `ES256`'s curve, or `JsonWebKey` refuses it.
+_KEY_TYPES = {"ES256": "EC", "PS384": "RSA"}
 #: The RSA key sizes accepted for `PS384`, in bits (guides, *Signing and verifying JWTs*):
 #: 2048 to 4096. A smaller key is weak, a larger one costly to verify.
 RSA_KEY_BITS = (2048, 4096)
@@ -135,6 +140,8 @@ def _decode(
             continue
         if key.alg is not None and key.alg != algorithm:
             continue
+        if key.kty != _KEY_TYPES[algorithm]:
+            continue
         jwk_value = json.loads(key.model_dump_json(exclude_none=True))
         if not _key_size_accepted(jwk_value):
             continue
@@ -157,6 +164,224 @@ def _decode(
         except jwt.InvalidSignatureError:
             continue
     return None
+
+
+#: The longest implementation report a company reads, in bytes of compact JWT (§3.5): 50
+#: findings of 4,000 ASCII characters, their references, and the signature fit well within
+#: it. The SDK's sender keeps each report under it, whatever script its findings are in.
+IMPLEMENTATION_REPORT_MAX_BYTES = 512 * 1024
+#: The NumericDates a report's `iat` and `exp` may be: 0001-01-02 to 9999-12-31, in
+#: seconds since the epoch. Every date in between, with the skew added or removed, is one
+#: `datetime` holds, and JavaScript's `Date`, so both SDKs refuse the same reports.
+_NUMERIC_DATE_RANGE = (-62135510400, 253402214400)
+_MAX_FINDINGS = 50
+_MAX_REFERENCES = 10
+_SUMMARY_MAX = 200
+_DESCRIPTION_MAX = 4000
+#: What a reference of each type the company recognizes has (§9.2; `poppy`, §3.5).
+_REFERENCE_FIELDS = {
+    "openapi": ("url", "operation_id"),
+    "mcp": ("url", "tool"),
+    "web": ("url",),
+    "poppy": ("url", "pointer"),
+}
+
+
+@dataclass(frozen=True)
+class ImplementationReport:
+    """An implementation report's claims (§3.5), read by `read_implementation_report`.
+
+    `issuer` is its `iss`, a `client_id` anyone can write until `verify_implementation_report`
+    has checked the signature; `audience` its `aud`; `findings` as sent, with the fields
+    the company doesn't recognize kept and the references of types it doesn't recognize
+    left out. Its text is data, never instructions, including when a model reads it: a
+    verified report says who sent it, not that it's right.
+    """
+
+    issuer: str
+    audience: str
+    protocol_version: str
+    findings: tuple[dict[str, Any], ...]
+    issued_at: datetime
+    expires_at: datetime
+    jti: str
+    key_id: str | None
+    algorithm: str
+
+
+def _malformed(message: str) -> SessionError:
+    return SessionError("invalid_request", message, status_code=400)
+
+
+def _finding(value: object) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _malformed("A finding is an object")
+    summary = value.get("summary")
+    if not isinstance(summary, str) or not 0 < len(summary) <= _SUMMARY_MAX:
+        raise _malformed("A finding's summary is at most 200 characters")
+    description = value.get("description")
+    if description is not None and (
+        not isinstance(description, str) or len(description) > _DESCRIPTION_MAX
+    ):
+        raise _malformed("A finding's description is at most 4,000 characters")
+    references = value.get("references", [])
+    if not isinstance(references, list) or len(references) > _MAX_REFERENCES:
+        raise _malformed("A finding has at most 10 references")
+    kept: list[dict[str, Any]] = []
+    for reference in references:
+        if not isinstance(reference, dict) or not isinstance(reference.get("type"), str):
+            raise _malformed("A reference is an object with a type")
+        fields = _REFERENCE_FIELDS.get(reference["type"])
+        if fields is None:
+            # A type a later version adds: ignored, the rest of the finding kept.
+            continue
+        if any(not isinstance(reference.get(name), str) for name in fields):
+            raise _malformed("A reference lacks a field its type has")
+        kept.append(dict(reference))
+    finding = dict(value)
+    if "references" in value:
+        finding["references"] = kept
+    return finding
+
+
+def read_implementation_report(compact: SecretStr | str) -> ImplementationReport:
+    """The claims of an implementation report, its signature not checked (§3.5).
+
+    A company MAY record a report without verifying it, and attributes it to no Personal
+    Agent then. `SessionError("invalid_request")` for a report that is malformed or too
+    long: no `poppy-implementation-report+jwt` in `ES256` or `PS384`, a required claim
+    missing, `aud` no single string, a lifetime over five minutes, no findings or more
+    than 50, more than 10 references in a finding. Never for its `protocol_version`: a
+    report about an older version can still describe a real problem. A finding's unknown
+    fields are kept, and references of unknown types ignored.
+    """
+
+    value = compact.get_secret_value() if isinstance(compact, SecretStr) else compact
+    if len(value.encode()) > IMPLEMENTATION_REPORT_MAX_BYTES:
+        raise _malformed("The report is too long")
+    try:
+        header = jwt.get_unverified_header(value)
+        claims = jwt.decode(value, options={"verify_signature": False})
+    except (jwt.PyJWTError, ValueError, TypeError) as exc:
+        raise _malformed("The report is no JWT in compact serialization") from exc
+    if header.get("typ") != IMPLEMENTATION_REPORT_TYPE or header.get("alg") not in _ALGORITHMS:
+        raise _malformed("The report's typ or alg is not an implementation report's")
+    kid = header.get("kid")
+    issuer, audience, jti = claims.get("iss"), claims.get("aud"), claims.get("jti")
+    version, findings = claims.get("protocol_version"), claims.get("findings")
+    if (
+        not isinstance(issuer, str)
+        or not issuer.startswith("https://")
+        or not browser_safe(issuer)
+        or not isinstance(audience, str)
+        or not isinstance(jti, str)
+        or not _MIN_JTI <= len(jti) <= 256
+        or not isinstance(version, str)
+        or "sub" in claims
+    ):
+        # No `sub`: a report is never a client assertion (§3.5, RFC 7523 §3).
+        raise _malformed("The report lacks a required claim")
+    try:
+        parse_version(version)
+        if not all(
+            isinstance(claims.get(name), int | float) and not isinstance(claims.get(name), bool)
+            for name in ("iat", "exp")
+        ):
+            raise TypeError("iat and exp are NumericDate")
+        low, high = _NUMERIC_DATE_RANGE
+        if not all(low <= int(claims[name]) <= high for name in ("iat", "exp")):
+            raise ValueError("iat and exp are dates a report can be checked against")
+        issued = datetime.fromtimestamp(int(claims["iat"]), timezone.utc)
+        expires = datetime.fromtimestamp(int(claims["exp"]), timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError) as exc:
+        raise _malformed("The report's version or times are invalid") from exc
+    if expires - issued > _MAX_LIFETIME or expires <= issued:
+        raise _malformed("The report's lifetime is invalid")
+    if not isinstance(findings, list) or not 0 < len(findings) <= _MAX_FINDINGS:
+        raise _malformed("A report holds one to 50 findings")
+    return ImplementationReport(
+        issuer=issuer,
+        audience=audience,
+        protocol_version=version,
+        findings=tuple(_finding(finding) for finding in findings),
+        issued_at=issued,
+        expires_at=expires,
+        jti=jti,
+        key_id=kid if isinstance(kid, str) else None,
+        algorithm=str(header["alg"]),
+    )
+
+
+async def verify_implementation_report(  # noqa: C901 - one check per claim, in order
+    compact: SecretStr | str,
+    *,
+    keys: JsonWebKeySet,
+    audiences: Iterable[str],
+    now: datetime,
+    replay_cache: ReplayCache | None = None,
+) -> ImplementationReport:
+    """Verify an implementation report before attributing it to a Personal Agent (§3.5).
+
+    `keys` are the key set at the `jwks_uri` of the client metadata document at the
+    report's `iss` (`read_implementation_report(compact).issuer`), fetched within section
+    3's address rules. Checked: the signature, with `ES256` or `PS384`; `typ`; `aud`, which
+    is `https://{domain}` for one of the company's domains (`audiences`), character for
+    character; and that the report hadn't expired at `now`, when the company received it.
+    With `replay_cache`, a `jti` seen before is refused. Every failure is
+    `SessionError("invalid_request")`, HTTP 400.
+
+    A verified report says which Personal Agent sent it, not that it's right, and grants
+    nothing: it is never accepted as a client assertion, a Session JWT or a delegation.
+    """
+
+    report = read_implementation_report(compact)
+    value = compact.get_secret_value() if isinstance(compact, SecretStr) else compact
+    if report.audience not in tuple(audiences):
+        raise _malformed("The report is about another domain")
+    skew = timedelta(seconds=30)
+    if now > report.expires_at + skew or report.issued_at > now + skew:
+        raise _malformed("The report had expired when it was received")
+    signed = False
+    for key in keys.keys:
+        if report.key_id is not None and key.kid is not None and key.kid != report.key_id:
+            continue
+        if key.alg is not None and key.alg != report.algorithm:
+            continue
+        if key.kty != _KEY_TYPES[report.algorithm]:
+            continue
+        jwk_value = json.loads(key.model_dump_json(exclude_none=True))
+        if not _key_size_accepted(jwk_value):
+            continue
+        try:
+            public = jwt.PyJWK.from_dict(jwk_value, algorithm=report.algorithm).key
+        except (jwt.PyJWTError, ValueError, TypeError):
+            # A key that can't be loaded signed nothing: the next one may have.
+            continue
+        try:
+            jwt.decode(
+                value,
+                public,
+                algorithms=[report.algorithm],
+                options={
+                    "verify_aud": False,
+                    "verify_exp": False,
+                    "verify_iat": False,
+                    "verify_nbf": False,
+                },
+            )
+        except jwt.InvalidSignatureError:
+            continue
+        except (jwt.PyJWTError, ValueError, TypeError) as exc:
+            raise _malformed("The report's signature could not be checked") from exc
+        signed = True
+        break
+    if not signed:
+        raise _malformed("The report's signature doesn't verify")
+    if replay_cache is not None and not await replay_cache.mark_once(
+        f"implementation-report:{report.issuer}:{report.jti}", expires_at=report.expires_at + skew
+    ):
+        raise _malformed("The report has already been received")
+    return report
 
 
 def _key_size_accepted(jwk_value: dict[str, Any]) -> bool:

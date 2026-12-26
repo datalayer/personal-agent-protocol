@@ -52,6 +52,10 @@ What it implements of 0.4 as published (upstream 4803900) and Operations version
   A token issued for another resource is `invalid_token` with `resource_metadata`.
 - Feedback (§9.3), with `feedback` (the default): reports of tasks the
   protocol can't do, kept for the company's operator (`feedback_reports`).
+- Implementation feedback (§3.5, from 1.1), with `implementation_feedback` (the
+  default) at a company that serves 1.1: `organization.implementation_feedback_uri` in
+  its 1.1 document, and reports about its implementation, sent outside any Session,
+  kept for the people who build it (`implementation_reports`).
 - Web browsing (§6), with `web=True`: the browser-session page with a one-time
   code, `{endpoint}/authorize` for the personal agent, and the company's own
   cookie for the Session; the join keeps the extensions step 2 declared. With a
@@ -106,6 +110,7 @@ from ..models import (
     DEVICE_CODE_GRANT,
     DISCLOSURES_EXTENSION,
     DISCLOSURES_VERSION,
+    IMPLEMENTATION_FEEDBACK_SINCE,
     LINKS_EXTENSION,
     LINKS_VERSION,
     LISTED_TASK_ID,
@@ -237,6 +242,7 @@ from .store import (
     DPOP_NONCE,
     FEEDBACK,
     IDEMPOTENCY,
+    IMPLEMENTATION_REPORT,
     JOIN_CODE,
     MEDIATED,
     NEW_USER_ID_COUNT,
@@ -281,17 +287,21 @@ from .store import (
     StoredConversation,
     StoredEvent,
     StoredFeedback,
+    StoredImplementationReport,
     StoredOperation,
     StoredSession,
     UserCode,
     WebSession,
 )
 from .verify import (
+    IMPLEMENTATION_REPORT_MAX_BYTES,
     DelegationCache,
     VerifiedSessionJwt,
+    read_implementation_report,
     unverified_session_issuer,
     verify_assertion,
     verify_dpop_proof,
+    verify_implementation_report,
     verify_session_jwt,
 )
 
@@ -731,6 +741,10 @@ class CompanyConfig:
     aliases: tuple[str, ...] = ()
     #: Accept feedback reports at `/poppy/feedback` and list it in poppy.json (§9.3).
     feedback: bool = True
+    #: Accept implementation reports at `/poppy/implementation-feedback`, and list it as
+    #: `organization.implementation_feedback_uri` (§3.1, §3.5, which 1.1 recommends). Only
+    #: at a company that serves 1.1, and only in its 1.1 document: 1.0 doesn't define it.
+    implementation_feedback: bool = True
     #: How long an ended Session's `sid` is remembered and refused (§5.5: a Company MAY).
     ended_session_memory: timedelta = timedelta(days=30)
     #: The acceptance window of a Session JWT's `iat` (§5.3: such as one minute).
@@ -1122,6 +1136,21 @@ class CompanyConfig:
     def feedback_endpoint(self) -> str:
         return f"{self.base}/poppy/feedback"
 
+    @property
+    def implementation_feedback_uri(self) -> str:
+        return f"{self.base}/poppy/implementation-feedback"
+
+    @property
+    def serves_implementation_feedback(self) -> bool:
+        """Whether the company takes implementation reports (§3.5): with
+        `implementation_feedback`, when a version it serves defines them."""
+
+        return self.implementation_feedback and any(
+            parse_version(version)[0] >= 1
+            and version_defines(version, IMPLEMENTATION_FEEDBACK_SINCE)
+            for version in self.protocol_versions
+        )
+
 
 @dataclass(frozen=True)
 class CompanyRequest:
@@ -1488,6 +1517,7 @@ _NAMED_ROUTES = frozenset(
         "poppy_browser_session",
         "poppy_conversations",
         "poppy_feedback",
+        "poppy_implementation_feedback",
     }
 )
 _ROUTES: dict[str, str] = {
@@ -1774,6 +1804,12 @@ class CompanyService:
                 return await self._conversation_route(request, method, path)
             if method == "POST" and path == "/poppy/feedback" and self.config.feedback:
                 return await self._feedback(request)
+            if (
+                method == "POST"
+                and path == "/poppy/implementation-feedback"
+                and self.config.serves_implementation_feedback
+            ):
+                return await self._implementation_feedback(request)
             if self.config.ucp and method == "GET" and path == UCP_PROFILE_PATH:
                 return CompanyResponse(200, self.ucp_profile())
             if self.config.ucp and path.startswith("/ucp/"):
@@ -1961,6 +1997,16 @@ class CompanyService:
             }
         if config.logo_uri is not None:
             document["organization"]["logo_uri"] = config.logo_uri
+        if (
+            config.implementation_feedback
+            and parse_version(protocol_version)[0] >= 1
+            and version_defines(protocol_version, IMPLEMENTATION_FEEDBACK_SINCE)
+        ):
+            # Where Personal Agents report problems with this implementation (§3.1, §3.5):
+            # in the 1.1 document only, since 1.0 doesn't define it (§3.4).
+            document["organization"]["implementation_feedback_uri"] = (
+                config.implementation_feedback_uri
+            )
         if config.oauth:
             # Direct and Device Sign-In are the issuer's grants, not listed here (§3.2, §4.4).
             auth: dict[str, Any] = {"issuer": config.base}
@@ -5642,6 +5688,91 @@ class CompanyService:
 
         reports = [
             StoredFeedback.from_json(record.value) for record in await self.store.records(FEEDBACK)
+        ]
+        return tuple(sorted(reports, key=lambda report: (report.received_at, report.report_id)))
+
+    # Implementation feedback (§3.5, from 1.1) -----------------------------------------
+
+    async def _implementation_feedback(self, request: CompanyRequest) -> CompanyResponse:
+        """Accept an implementation report, sent outside any Session, no scope needed (§3.5).
+
+        A request that carries the Session header or an `Authorization` header is
+        `invalid_request` and is not recorded, so no report is linked to a User. Cookies
+        are neither required nor used, and a report isn't refused for them. The body is
+        the report in JWT compact serialization, `application/jwt`: malformed or too long,
+        `invalid_request`; never refused for its `protocol_version`.
+
+        The report is verified when its `iss` is a Personal Agent the company's policy
+        accepts, and is then attributed to it; a report whose signature doesn't verify is
+        `invalid_request`. One from any other `iss` is recorded without being verified,
+        attributed to no one. Limited by the address it came from, the limit asked before
+        anything is read from the network, so forged reports use up no agent's limit.
+        Answered 202 with no body. The text is kept as data, never acted on.
+        """
+
+        # When the report arrived: what it is verified against and kept with, however long
+        # the client policy and the key set take to answer.
+        received_at = self._now()
+        # Present, even empty: a request that carries either header is refused.
+        if SESSION_HEADER in request.headers or "authorization" in request.headers:
+            raise _RefusedError(400, "invalid_request")
+        await self._public_admitted(request)
+        media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type != "application/jwt" or len(request.body) > IMPLEMENTATION_REPORT_MAX_BYTES:
+            raise _RefusedError(400, "invalid_request")
+        try:
+            compact = request.body.decode("ascii").strip()
+        except UnicodeDecodeError as exc:
+            raise _RefusedError(400, "invalid_request") from exc
+        report = read_implementation_report(compact)
+        audiences = {
+            f"https://{domain}": domain for domain in (self.config.domain, *self.config.aliases)
+        }
+        if report.audience not in audiences:
+            # About another domain's document: not this company's to record (§10.4).
+            raise _RefusedError(400, "invalid_request")
+        client_id: str | None = None
+        if await self._allowed(report.issuer):
+            resolver = cast(
+                ClientResolver,
+                first_contribution(self.reactor, CLIENT_RESOLVERS, "client resolver"),
+            )
+            try:
+                _, keys = await resolver.resolve(report.issuer, kid=report.key_id)
+            except PersonalAgentProtocolError as exc:
+                raise _RefusedError(400, "invalid_request") from exc
+            report = await verify_implementation_report(
+                compact,
+                keys=keys,
+                audiences=audiences,
+                now=received_at,
+                replay_cache=self._replay(),
+            )
+            client_id = report.issuer
+        stored = StoredImplementationReport(
+            report_id=self._id("ir"),
+            domain=audiences[report.audience],
+            protocol_version=report.protocol_version,
+            findings=report.findings,
+            claimed_issuer=report.issuer,
+            client_id=client_id,
+            received_at=received_at,
+        )
+        await self.store.put(IMPLEMENTATION_REPORT, stored.report_id, stored.to_json())
+        return CompanyResponse(202, None, {"Cache-Control": "no-store"})
+
+    async def implementation_reports(self) -> tuple[StoredImplementationReport, ...]:
+        """The implementation reports personal agents sent, oldest first, for the people
+        who build the company's implementation (§3.5).
+
+        `client_id` is set on the ones the company verified. A verified report says which
+        Personal Agent sent it, not that it's right, and a report can be written to
+        mislead: its text is data, never an instruction, including when a model reads it.
+        """
+
+        reports = [
+            StoredImplementationReport.from_json(record.value)
+            for record in await self.store.records(IMPLEMENTATION_REPORT)
         ]
         return tuple(sorted(reports, key=lambda report: (report.received_at, report.report_id)))
 

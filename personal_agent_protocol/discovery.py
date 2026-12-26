@@ -29,6 +29,7 @@ from .models import (
     ProtectedResourceMetadata,
     SkillEntry,
     choose_protocol_version,
+    implementation_feedback_target,
     implemented_protocol_versions,
     parse_version,
     protected_resource_metadata_url,
@@ -49,6 +50,11 @@ from .reactor import (
     resolve_addresses,
 )
 from .telemetry import by_domain, company_result, traced
+
+#: The member of a `domain_not_authorized` error's `details` that holds, as JSON, the
+#: `ImplementationFeedbackTarget` of the document that failed the issuer check (§3, §3.5):
+#: `implementation_report_target` reads it.
+IMPLEMENTATION_FEEDBACK_DETAIL = "implementation_feedback"
 
 #: The most an OpenAPI description may weigh (`DiscoveryClient.fetch_api_description`): 10 MiB,
 #: the limit upstream's company kit reads one at.
@@ -188,7 +194,9 @@ class DiscoveryClient:
                 "Discovery organization domain is not the host that served the document",
             )
         chosen = document.choose_version(self.protocol_versions)
+        version_document_url: str | None = None
         if chosen is not None and chosen != document.protocol_version:
+            version_document_url = document.supported_versions[chosen]
             document = await self._version_document(document, chosen, final_url)
 
         resource_metadata = await self._domain_resource_metadata(document)
@@ -216,9 +224,25 @@ class DiscoveryClient:
                 )
             # `https://{domain}` exactly, the host ignoring case (§3.2, RFC 9728 §3.3).
             if not metadata.lists_resource(document.organization.domain):
+                # The document passed the host check and fails this one: a likely mistake
+                # in a first integration. It is used to send an implementation report
+                # about it, and for nothing else (§3, §3.5, from 1.1).
+                target = implementation_feedback_target(
+                    document,
+                    document_urls=[
+                        str(final_url),
+                        *([] if version_document_url is None else [version_document_url]),
+                    ],
+                    implemented=self.protocol_versions,
+                )
                 raise DiscoveryError(
                     "domain_not_authorized",
                     "OAuth metadata does not authorize the discovered company domain",
+                    details=(
+                        {}
+                        if target is None
+                        else {IMPLEMENTATION_FEEDBACK_DETAIL: target.model_dump(mode="json")}
+                    ),
                 )
 
         return DiscoveredCompany(
@@ -227,6 +251,7 @@ class DiscoveryClient:
             oauth_metadata=metadata,
             resource_metadata=resource_metadata,
             implemented_versions=tuple(sorted(self.protocol_versions, key=parse_version)),
+            version_document_url=version_document_url,
         )
 
     @property

@@ -57,6 +57,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`build_direct_sign_in_request`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/auth.py) — Function. Build a user-browser authorization URL with random state and S256 PKCE (§4.2).
 - [`build_pap_reactor`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Function. Build a PAP Reactor host with plugins and return any HTTP client it owns.
 - [`CACHES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Constant. Public `CACHES` constant.
+- [`check_implementation_findings`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. What a Personal Agent checks before it signs a report (§3.5): `ValueError` otherwise.
 - [`check_one_time_code`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/operations.py) — Function. Check 4 for a revision that requires a `one_time_code` (Operations 6), at the Company.
 - [`clears_context`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. Whether a message sets a `context` field to `null` to clear it (§8.4): 1.0's, so a
 - [`client_versions`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. The `poppy` member a Personal Agent lists in its client metadata (§4.1, from 1.1),
@@ -123,6 +124,19 @@ Unknown or internal symbols are deliberately excluded.
 - [`generate_pairwise_user_id`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/sessions.py) — Function. Generate a non-PII user ID to persist for one user/company issuer pair.
 - [`generate_request_id`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/conversations.py) — Function. A request ID with at least 128 random bits, unique for the User (§8.3, guides).
 - [`IdentityError`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/errors.py) — Class. Personal-agent metadata or public keys could not be verified safely.
+- [`IMPLEMENTATION_FEEDBACK_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Constant. Public `IMPLEMENTATION_FEEDBACK_SINCE` constant.
+- [`IMPLEMENTATION_FINDING_INTERVAL`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_FINDING_INTERVAL` constant.
+- [`implementation_findings_bytes`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. The bytes `findings` take in a report: the `findings` array as compact JSON with
+- [`implementation_report_claims`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. The unsigned claims of an implementation report (§3.5): no `sub`, so no token
+- [`IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_REPORT_FINDINGS_MAX_BYTES` constant.
+- [`IMPLEMENTATION_REPORT_INTERVAL`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_REPORT_INTERVAL` constant.
+- [`IMPLEMENTATION_REPORT_MAX_FINDINGS`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Constant. Public `IMPLEMENTATION_REPORT_MAX_FINDINGS` constant.
+- [`implementation_report_target`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Function. Where to send implementation reports about what discovery found (§3, §3.5), or `None`.
+- [`ImplementationFeedbackClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Class. Send implementation reports to a Company, outside any Session (§3.5, from 1.1).
+- [`ImplementationFeedbackTarget`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. Where a Personal Agent sends implementation reports about one Company document, and
+- [`ImplementationFinding`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Class. One problem with a Company's implementation of the protocol (§3.5).
+- [`ImplementationReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Class. Where a problem is (§3.5): an OpenAPI operation, an MCP tool or a page, as in §9.2,
+- [`ImplementationReports`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/feedback.py) — Class. What a Personal Agent found and reported, for every Company (§3.5): in one process.
 - [`InMemoryDelegatedKeys`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Class. Delegated keys in this process's memory, one per User ID.
 - [`InMemoryDpopKeys`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Class. DPoP keys in this process's memory, one per User ID.
 - [`InMemoryProtocolCache`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/reactor.py) — Class. Default `pap.cache`: a bounded, least-recently-used map in one process.
@@ -130,7 +144,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`is_loopback_redirect`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Function. A loopback redirect URI (RFC 8252 §7.3): `http` to a loopback IP literal, any port.
 - [`JoseAlgorithm`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Constant. Public `JoseAlgorithm` constant.
 - [`JoseDpopProver`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Class. `pap.dpopProver`: a fresh proof for each request, by the User ID's DPoP key (§4.5).
-- [`JoseSigner`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Class. Sign client assertions and delegations with a key from the agent's `jwks_uri`.
+- [`JoseSigner`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Class. Sign client assertions, delegations and implementation reports with a key from the
 - [`JsonWebKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. One asymmetric public signing key published by a personal agent.
 - [`JsonWebKeySet`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/models.py) — Class. A non-empty set of public keys suitable for PAP assertion verification.
 - [`jwk_thumbprint`](https://github.com/datalayer/personal-agent-protocol/blob/main/personal_agent_protocol/crypto.py) — Function. A public JWK's RFC 7638 SHA-256 thumbprint: a Session JWT's `kid` (§5.2).

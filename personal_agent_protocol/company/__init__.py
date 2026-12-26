@@ -90,7 +90,12 @@ from .service import (
     resource_metadata_url,
 )
 from .store import RECORD_KINDS, StoredRecord
-from .verify import verify_assertion
+from .verify import (
+    ImplementationReport,
+    read_implementation_report,
+    verify_assertion,
+    verify_implementation_report,
+)
 
 
 class IdentityClientResolver:
@@ -192,7 +197,7 @@ def build_company(
     reactor.register_plugin(
         PluginManifest(
             name="personal-agent-protocol.company",
-            version="1.1.0a5",
+            version="1.1.0a6",
             contribution_points=[
                 COMPANY_STORES.id,
                 COMPANY_ACCOUNTS.id,
@@ -260,6 +265,7 @@ __all__ = [
     "DeclineRequest",
     "IdentityClientResolver",
     "IdentityOperatorDirectory",
+    "ImplementationReport",
     "MemoryCompanyStore",
     "MemoryReplayCache",
     "OpenWork",
@@ -285,6 +291,8 @@ __all__ = [
     "WebResult",
     "build_company",
     "company_app",
+    "read_implementation_report",
     "resource_metadata_url",
     "verify_assertion",
+    "verify_implementation_report",
 ]

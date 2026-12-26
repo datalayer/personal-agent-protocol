@@ -79,10 +79,16 @@ from .device import DeviceSignInClient
 from .discovery import DiscoveryClient, _metadata_url
 from .errors import AuthorizationError, DiscoveryError, PersonalAgentProtocolError, TransportError
 from .extensions import negotiate_extensions
-from .feedback import FeedbackClient, FeedbackReport
+from .feedback import (
+    FeedbackClient,
+    FeedbackReport,
+    ImplementationFinding,
+    implementation_report_claims,
+)
 from .mcp import McpClient, McpError, fetch_mcp_server_metadata, mcp_api
 from .models import (
     BROWSER_SIGN_IN_SCOPE,
+    IMPLEMENTATION_FEEDBACK_SINCE,
     LISTED_TASK_ID,
     LISTED_TASKS_SINCE,
     LOGO_RECOMMENDED_SINCE,
@@ -2978,6 +2984,72 @@ async def _organization_logo(ctx: ConformanceContext, _: FixtureCase) -> None:
         )
     # Discovery checked it is an HTTPS URL; the document is used with it.
     check(document.organization.logo_uri.startswith("https://"), "the logo is an HTTPS URL")
+
+
+@case("protocol.implementation-feedback")
+async def _implementation_feedback(ctx: ConformanceContext, _: FixtureCase) -> None:
+    """`organization.implementation_feedback_uri`, which a company SHOULD list from 1.1, takes
+    a report outside any Session (§3.5): 202 with no body for one signed with a key of the
+    agent's `jwks_uri`; `invalid_request` for one with the Session header or an access
+    token, for one with no findings, and for one with more than 50. A recommendation: a
+    company that lists none is skipped with the reason, never failed."""
+
+    company = await ctx.company()
+    target = company.implementation_feedback
+    if not version_defines(company.session_version, IMPLEMENTATION_FEEDBACK_SINCE):
+        # Before 1.1, which defines it, there is nothing to send and nothing to check (§3.4).
+        check(target is None, f"no implementation report is sent at {company.session_version}")
+        return
+    if target is None:
+        raise SkipCase(
+            "the company lists no organization.implementation_feedback_uri, which 1.1"
+            " recommends (SHOULD, §3.1, §3.5): it can be a log that answers 202"
+        )
+    finding = ImplementationFinding(
+        summary="Conformance check of the implementation feedback endpoint",
+        description="Sent by a conformance suite: nothing to fix.",
+    )
+    signer = ctx.agent.identity.signer()
+
+    async def post(findings: list[dict[str, object]], **headers: str) -> httpx.Response:
+        claims = implementation_report_claims(
+            client_id=ctx.agent.identity.client_id,
+            target=target,
+            findings=[finding],
+            now=ctx.clock.now(),
+        )
+        compact = await signer.sign(
+            {**claims, "findings": findings}, purpose="implementation_report"
+        )
+        return await ctx.send(
+            "POST",
+            target.uri,
+            headers={"Content-Type": "application/jwt", **headers},
+            content=compact.get_secret_value().encode(),
+        )
+
+    accepted = await post([finding.body()])
+    check(accepted.status_code == 202, f"a report is accepted with 202, got {accepted.status_code}")
+    check(not accepted.content, "202 has no body")
+    later = await post([{**finding.body(), "severity": "a field it doesn't recognize"}])
+    check(later.status_code == 202, "a finding with a field it doesn't recognize is accepted")
+    expect_refusal(await post([]), 400, "invalid_request", "a report with no findings")
+    expect_refusal(await post([finding.body()] * 51), 400, "invalid_request", "51 findings")
+    user = ctx.new_user()
+    session = await ctx.session(user)
+    in_session = await ctx.auth(session, "POST", target.uri)
+    expect_refusal(
+        await post([finding.body()], **in_session),
+        400,
+        "invalid_request",
+        "a report with the Session header",
+    )
+    expect_refusal(
+        await post([finding.body()], Authorization="Bearer conformance"),
+        400,
+        "invalid_request",
+        "a report with an access token",
+    )
 
 
 @case("protocol.terms-of-service")

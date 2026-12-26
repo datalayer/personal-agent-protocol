@@ -24,6 +24,7 @@ import {
   DELEGATION_TYPE,
   DPOP_ALGORITHM,
   DPOP_PROOF_TYPE,
+  IMPLEMENTATION_REPORT_TYPE,
   SESSION_ID,
   SESSION_JWT_ALGORITHM,
   SESSION_JWT_TYPE,
@@ -35,7 +36,7 @@ import {
 } from "../crypto.js";
 import { ProofError, SessionError } from "../errors.js";
 import { claimExtension } from "../extensions.js";
-import type { ClientMetadata, JsonWebKeySet } from "../models.js";
+import { parseVersion, type ClientMetadata, type JsonWebKeySet } from "../models.js";
 import { SecretValue } from "../secret.js";
 import type { ReplayCache } from "./points.js";
 
@@ -44,6 +45,15 @@ import type { ReplayCache } from "./points.js";
  * required from 1.0.
  */
 const ALGORITHMS = new Set(["ES256", "PS384"]);
+
+/**
+ * Whether `key` is of the type `algorithm` verifies with (RFC 7518 §3.1): an EC key on P-256
+ * for `ES256`, an RSA key for `PS384`. A key of the other type is not a candidate: a key set
+ * may hold both, with neither `alg` nor `kid` to tell them apart.
+ */
+function keyTypeFits(key: Readonly<Record<string, unknown>>, algorithm: string): boolean {
+  return algorithm === "ES256" ? key.kty === "EC" && key.crv === "P-256" : key.kty === "RSA";
+}
 /**
  * The RSA key sizes accepted for `PS384`, in bits (guides, *Signing and verifying JWTs*): 2048 to
  * 4096. A smaller key is weak, a larger one costly to verify.
@@ -165,6 +175,7 @@ async function decode(
   for (const key of keys.keys) {
     if (kid !== undefined && key.kid !== undefined && key.kid !== kid) continue;
     if (key.alg !== undefined && key.alg !== algorithm) continue;
+    if (!keyTypeFits(key, algorithm)) continue;
     if (!keySizeAccepted(key)) continue;
     const publicKey = await importJWK({ ...key } as JWK, algorithm);
     try {
@@ -184,6 +195,242 @@ async function decode(
     }
   }
   return undefined;
+}
+
+// Implementation reports (§3.5, from 1.1) -------------------------------------------
+
+/**
+ * The longest implementation report a company reads, in bytes of compact JWT (§3.5): 50
+ * findings of 4,000 ASCII characters, their references, and the signature fit well within it.
+ * The SDK's sender keeps each report under it, whatever script its findings are in.
+ */
+export const IMPLEMENTATION_REPORT_MAX_BYTES = 512 * 1024;
+/**
+ * The NumericDates a report's `iat` and `exp` may be: 0001-01-02 to 9999-12-31, in seconds
+ * since the epoch. Every date in between, with the skew added or removed, is one a `Date`
+ * holds, and Python's `datetime`, so both SDKs refuse the same reports.
+ */
+const NUMERIC_DATE_RANGE = [-62135510400, 253402214400] as const;
+const MAX_FINDINGS = 50;
+const MAX_REFERENCES = 10;
+const SUMMARY_MAX = 200;
+const DESCRIPTION_MAX = 4000;
+/** What a reference of each type the company recognizes has (§9.2; `poppy`, §3.5). */
+const REFERENCE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  openapi: ["url", "operation_id"],
+  mcp: ["url", "tool"],
+  web: ["url"],
+  poppy: ["url", "pointer"],
+};
+
+/**
+ * An implementation report's claims (§3.5), read by `readImplementationReport`.
+ *
+ * `issuer` is its `iss`, a `client_id` anyone can write until `verifyImplementationReport` has
+ * checked the signature; `audience` its `aud`; `findings` as sent, with the fields the company
+ * doesn't recognize kept and the references of types it doesn't recognize left out. Its text is
+ * data, never instructions, including when a model reads it: a verified report says who sent
+ * it, not that it's right.
+ */
+export interface ImplementationReport {
+  readonly issuer: string;
+  readonly audience: string;
+  readonly protocolVersion: string;
+  readonly findings: readonly Readonly<Record<string, unknown>>[];
+  readonly issuedAt: Date;
+  readonly expiresAt: Date;
+  readonly jti: string;
+  readonly keyId: string | undefined;
+  readonly algorithm: string;
+}
+
+function malformed(message: string, cause?: unknown): SessionError {
+  return new SessionError("invalid_request", message, { statusCode: 400, cause });
+}
+
+function readFinding(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw malformed("A finding is an object");
+  const { summary, description } = value;
+  // Characters as Python counts them: an emoji is one, not the two code units it takes.
+  if (typeof summary !== "string" || summary.length === 0 || [...summary].length > SUMMARY_MAX) {
+    throw malformed("A finding's summary is at most 200 characters");
+  }
+  if (
+    description !== undefined &&
+    description !== null &&
+    (typeof description !== "string" || [...description].length > DESCRIPTION_MAX)
+  ) {
+    throw malformed("A finding's description is at most 4,000 characters");
+  }
+  const references = value.references ?? [];
+  if (!Array.isArray(references) || references.length > MAX_REFERENCES) {
+    throw malformed("A finding has at most 10 references");
+  }
+  const kept: Record<string, unknown>[] = [];
+  for (const reference of references) {
+    if (!isRecord(reference) || typeof reference.type !== "string") {
+      throw malformed("A reference is an object with a type");
+    }
+    const fields = Object.hasOwn(REFERENCE_FIELDS, reference.type) ? REFERENCE_FIELDS[reference.type] : undefined;
+    // A type a later version adds: ignored, the rest of the finding kept.
+    if (fields === undefined) continue;
+    if (fields.some((name) => typeof reference[name] !== "string")) {
+      throw malformed("A reference lacks a field its type has");
+    }
+    kept.push({ ...reference });
+  }
+  return { ...value, ...("references" in value ? { references: kept } : {}) };
+}
+
+/**
+ * The claims of an implementation report, its signature not checked (§3.5).
+ *
+ * A company MAY record a report without verifying it, and attributes it to no Personal Agent
+ * then. `SessionError("invalid_request")` for a report that is malformed or too long: no
+ * `poppy-implementation-report+jwt` in `ES256` or `PS384`, a required claim missing, `aud` no
+ * single string, a lifetime over five minutes, no findings or more than 50, more than 10
+ * references in a finding. Never for its `protocol_version`: a report about an older version
+ * can still describe a real problem. A finding's unknown fields are kept, and references of
+ * unknown types ignored.
+ */
+export function readImplementationReport(compact: SecretValue | string): ImplementationReport {
+  const value = compact instanceof SecretValue ? compact.reveal() : compact;
+  if (new TextEncoder().encode(value).byteLength > IMPLEMENTATION_REPORT_MAX_BYTES) {
+    throw malformed("The report is too long");
+  }
+  let header: Record<string, unknown>;
+  let claims: Record<string, unknown>;
+  try {
+    header = decodeProtectedHeader(value) as Record<string, unknown>;
+    claims = decodeJwt(value) as Record<string, unknown>;
+  } catch (cause) {
+    throw malformed("The report is no JWT in compact serialization", cause);
+  }
+  if (header.typ !== IMPLEMENTATION_REPORT_TYPE || !ALGORITHMS.has(String(header.alg ?? ""))) {
+    throw malformed("The report's typ or alg is not an implementation report's");
+  }
+  const { iss, aud, jti, findings } = claims;
+  const version = claims.protocol_version;
+  let issuerUrl: URL | undefined;
+  try {
+    issuerUrl = typeof iss === "string" ? new URL(iss) : undefined;
+  } catch {
+    issuerUrl = undefined;
+  }
+  if (
+    typeof iss !== "string" ||
+    issuerUrl?.protocol !== "https:" ||
+    typeof aud !== "string" ||
+    typeof jti !== "string" ||
+    [...jti].length < MIN_JTI ||
+    [...jti].length > 256 ||
+    typeof version !== "string" ||
+    "sub" in claims
+  ) {
+    // No `sub`: a report is never a client assertion (§3.5, RFC 7523 §3).
+    throw malformed("The report lacks a required claim");
+  }
+  try {
+    parseVersion(version);
+  } catch (cause) {
+    throw malformed("The report's version or times are invalid", cause);
+  }
+  const { iat, exp } = claims;
+  if (typeof iat !== "number" || typeof exp !== "number" || !Number.isFinite(iat) || !Number.isFinite(exp)) {
+    throw malformed("The report's version or times are invalid");
+  }
+  const [issued, expires] = [Math.trunc(iat), Math.trunc(exp)];
+  // A time no `Date` holds would compare as neither before nor after any other, and its
+  // `jti` would never leave the replay cache.
+  const [earliest, latest] = NUMERIC_DATE_RANGE;
+  if (issued < earliest || issued > latest || expires < earliest || expires > latest) {
+    throw malformed("The report's version or times are invalid");
+  }
+  if (expires - issued > MAX_LIFETIME_SECONDS || expires <= issued) {
+    throw malformed("The report's lifetime is invalid");
+  }
+  if (!Array.isArray(findings) || findings.length === 0 || findings.length > MAX_FINDINGS) {
+    throw malformed("A report holds one to 50 findings");
+  }
+  return {
+    issuer: iss,
+    audience: aud,
+    protocolVersion: version,
+    findings: findings.map(readFinding),
+    issuedAt: new Date(issued * 1000),
+    expiresAt: new Date(expires * 1000),
+    jti,
+    keyId: typeof header.kid === "string" ? header.kid : undefined,
+    algorithm: String(header.alg),
+  };
+}
+
+export interface VerifyImplementationReportOptions {
+  /** The key set at the `jwks_uri` of the client metadata document at the report's `iss`. */
+  readonly keys: JsonWebKeySet;
+  /** `https://{domain}` for each of the company's domains. */
+  readonly audiences: Iterable<string>;
+  /** When the company received the report. */
+  readonly now: Date;
+  /** With it, a `jti` seen before is refused. */
+  readonly replayCache?: ReplayCache;
+}
+
+/**
+ * Verify an implementation report before attributing it to a Personal Agent (§3.5).
+ *
+ * `keys` are fetched within section 3's address rules from the client metadata document at
+ * `readImplementationReport(compact).issuer`. Checked: the signature, with `ES256` or `PS384`;
+ * `typ`; `aud`, which is `https://{domain}` for one of the company's domains (`audiences`),
+ * character for character; and that the report hadn't expired at `now`. Every failure is
+ * `SessionError("invalid_request")`, HTTP 400.
+ *
+ * A verified report says which Personal Agent sent it, not that it's right, and grants
+ * nothing: it is never accepted as a client assertion, a Session JWT or a delegation.
+ */
+export async function verifyImplementationReport(
+  compact: SecretValue | string,
+  options: VerifyImplementationReportOptions,
+): Promise<ImplementationReport> {
+  const report = readImplementationReport(compact);
+  const value = compact instanceof SecretValue ? compact.reveal() : compact;
+  if (![...options.audiences].includes(report.audience)) throw malformed("The report is about another domain");
+  const now = options.now.getTime();
+  if (now > report.expiresAt.getTime() + SKEW_SECONDS * 1000 || report.issuedAt.getTime() > now + SKEW_SECONDS * 1000) {
+    throw malformed("The report had expired when it was received");
+  }
+  let signed = false;
+  for (const key of options.keys.keys) {
+    if (report.keyId !== undefined && key.kid !== undefined && key.kid !== report.keyId) continue;
+    if (key.alg !== undefined && key.alg !== report.algorithm) continue;
+    if (!keyTypeFits(key, report.algorithm)) continue;
+    if (!keySizeAccepted(key)) continue;
+    let publicKey: Awaited<ReturnType<typeof importJWK>>;
+    try {
+      publicKey = await importJWK({ ...key } as JWK, report.algorithm);
+    } catch {
+      // A key that can't be imported signed nothing: the next one may have.
+      continue;
+    }
+    try {
+      await compactVerify(value, publicKey, { algorithms: [report.algorithm] });
+    } catch (cause) {
+      if (cause instanceof joseErrors.JWSSignatureVerificationFailed) continue;
+      throw malformed("The report's signature could not be checked", cause);
+    }
+    signed = true;
+    break;
+  }
+  if (!signed) throw malformed("The report's signature doesn't verify");
+  if (
+    options.replayCache !== undefined &&
+    !(await options.replayCache.markOnce(`implementation-report:${report.issuer}:${report.jti}`, {
+      expiresAt: new Date(report.expiresAt.getTime() + SKEW_SECONDS * 1000),
+    }))
+  ) {
+    throw malformed("The report has already been received");
+  }
+  return report;
 }
 
 // Session JWTs (§5.2, §5.3) ---------------------------------------------------------

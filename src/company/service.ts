@@ -54,6 +54,10 @@
  *   A token issued for another resource is `invalid_token` with `resource_metadata`.
  * - Feedback (§9.3), with `feedback` (the default): reports of tasks the
  *   protocol can't do, kept for the company's operator (`feedbackReports`).
+ * - Implementation feedback (§3.5, from 1.1), with `implementationFeedback` (the default) at
+ *   a company that serves 1.1: `organization.implementation_feedback_uri` in its 1.1 document,
+ *   and reports about its implementation, sent outside any Session, kept for the people who
+ *   build it (`implementationReports`).
  * - Web browsing (§6), with `web: true`: the browser-session page with a one-time
  *   code, `{endpoint}/authorize` for the personal agent, and the company's own
  *   cookie for the Session.
@@ -122,6 +126,7 @@ import {
   versionDefines,
   LISTED_TASK_ID,
   LISTED_TASKS_SINCE,
+  IMPLEMENTATION_FEEDBACK_SINCE,
   MAX_LISTED_TASKS,
   OFFLINE_ACCESS_SCOPE,
   domainHost,
@@ -183,6 +188,7 @@ import {
   latestRevision,
   revisionOperation,
   type StoredFeedback,
+  type StoredImplementationReport,
   type AccountAgent,
   type AccountFamily,
   type AccountGrant,
@@ -220,8 +226,11 @@ import {
 } from "./store.js";
 import {
   DelegationCache,
+  IMPLEMENTATION_REPORT_MAX_BYTES,
+  readImplementationReport,
   unverifiedSessionIssuer,
   verifyAssertion,
+  verifyImplementationReport,
   verifyDpopProof,
   verifySessionJwt,
   type ResolveClient,
@@ -518,6 +527,12 @@ export interface CompanyConfigOptions {
   /** Accept feedback reports at `/poppy/feedback` and list it in the tasks response (§9, §9.3). */
   readonly feedback?: boolean;
   /**
+   * Accept implementation reports at `/poppy/implementation-feedback`, and list it as
+   * `organization.implementation_feedback_uri` (§3.1, §3.5, which 1.1 recommends). Only at a
+   * company that serves 1.1, and only in its 1.1 document: 1.0 doesn't define it. On by default.
+   */
+  readonly implementationFeedback?: boolean;
+  /**
    * The company's own decision on an approval that passed its checks (Operations 6): return a
    * `Decline` to perform nothing, or `undefined` to act on it. Off by default.
    */
@@ -678,6 +693,7 @@ export class CompanyConfig {
   readonly ucpProducts: readonly Readonly<Record<string, unknown>>[];
   readonly aliases: readonly string[];
   readonly feedback: boolean;
+  readonly implementationFeedback: boolean;
   readonly decline: ((request: DeclineRequest) => Decline | undefined) | undefined;
   readonly endedSessionMemorySeconds: number;
   readonly sessionJwtWindowSeconds: number;
@@ -805,6 +821,7 @@ export class CompanyConfig {
     }
     this.aliases = [...(options.aliases ?? [])];
     this.feedback = options.feedback ?? true;
+    this.implementationFeedback = options.implementationFeedback ?? true;
     this.decline = options.decline;
     this.endedSessionMemorySeconds = options.endedSessionMemorySeconds ?? 30 * 24 * 60 * 60;
     this.sessionJwtWindowSeconds = options.sessionJwtWindowSeconds ?? 60;
@@ -1132,6 +1149,21 @@ export class CompanyConfig {
   get feedbackEndpoint(): string {
     return `${this.base}/poppy/feedback`;
   }
+  get implementationFeedbackUri(): string {
+    return `${this.base}/poppy/implementation-feedback`;
+  }
+  /**
+   * Whether the company takes implementation reports (§3.5): with `implementationFeedback`,
+   * when a version it serves defines them.
+   */
+  get servesImplementationFeedback(): boolean {
+    return (
+      this.implementationFeedback &&
+      this.protocolVersions.some(
+        (version) => parseVersion(version)[0] >= 1 && versionDefines(version, IMPLEMENTATION_FEEDBACK_SINCE),
+      )
+    );
+  }
   /** Where the tasks response is served, per Session (§9); a skill's `url` resolves against it. */
   get tasksEndpoint(): string {
     return `${this.base}/poppy/tasks`;
@@ -1263,6 +1295,7 @@ const NAMED_ROUTES = new Set([
   "poppy_browser_session",
   "poppy_conversations",
   "poppy_feedback",
+  "poppy_implementation_feedback",
 ]);
 const ROUTES: Readonly<Record<string, string>> = {
   api: "api",
@@ -2061,6 +2094,13 @@ export class CompanyService {
       if (method === "POST" && path === "/poppy/feedback" && this.config.feedback) {
         return await this.#feedback(request);
       }
+      if (
+        method === "POST" &&
+        path === "/poppy/implementation-feedback" &&
+        this.config.servesImplementationFeedback
+      ) {
+        return await this.#implementationFeedback(request);
+      }
       if (this.config.ucp && method === "GET" && path === UCP_PROFILE_PATH) {
         return { status: 200, body: this.ucpProfile(), headers: {} };
       }
@@ -2247,6 +2287,13 @@ export class CompanyService {
         name: config.name,
         domain: domain ?? config.domain,
         ...(config.logoUri === undefined ? {} : { logo_uri: config.logoUri }),
+        // Where Personal Agents report problems with this implementation (§3.1, §3.5): in the
+        // 1.1 document only, since 1.0 doesn't define it (§3.4).
+        ...(config.implementationFeedback &&
+        parseVersion(protocolVersion)[0] >= 1 &&
+        versionDefines(protocolVersion, IMPLEMENTATION_FEEDBACK_SINCE)
+          ? { implementation_feedback_uri: config.implementationFeedbackUri }
+          : {}),
       },
       agent: { protocols: [poppy] },
     };
@@ -6093,6 +6140,96 @@ export class CompanyService {
   async feedbackReports(): Promise<readonly StoredFeedback[]> {
     const reports = (await this.store.records(RecordKinds.feedback)).map(
       (record) => record.value as unknown as StoredFeedback,
+    );
+    return reports.sort(
+      (a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt) || byCodePoint(a.reportId, b.reportId),
+    );
+  }
+
+  // Implementation feedback (§3.5, from 1.1) -------------------------------------------
+
+  /**
+   * Accept an implementation report, sent outside any Session, no scope needed (§3.5).
+   *
+   * A request that carries the Session header or an `Authorization` header is
+   * `invalid_request` and is not recorded, so no report is linked to a User. Cookies are
+   * neither required nor used, and a report isn't refused for them. The body is the report in
+   * JWT compact serialization, `application/jwt`: malformed or too long, `invalid_request`;
+   * never refused for its `protocol_version`.
+   *
+   * The report is verified when its `iss` is a Personal Agent the company's policy accepts, and
+   * is then attributed to it; a report whose signature doesn't verify is `invalid_request`. One
+   * from any other `iss` is recorded without being verified, attributed to no one. Limited by
+   * the address it came from, the limit asked before anything is read from the network, so
+   * forged reports use up no agent's limit. Answered 202 with no body. The text is kept as
+   * data, never acted on.
+   */
+  async #implementationFeedback(request: CompanyRequest): Promise<CompanyResponse> {
+    // When the report arrived: what it is verified against and kept with, however long the
+    // client policy and the key set take to answer.
+    const receivedAt = this.#now();
+    // Present, even empty: a request that carries either header is refused.
+    if (request.headers[SESSION_HEADER] !== undefined || request.headers.authorization !== undefined) {
+      throw new Refused(400, "invalid_request");
+    }
+    await this.#publicAdmitted(request);
+    const mediaType = (request.headers["content-type"] ?? "").split(";", 1)[0]?.trim().toLowerCase();
+    const bytes = bodyBytes(request.body);
+    if (mediaType !== "application/jwt" || bytes.byteLength > IMPLEMENTATION_REPORT_MAX_BYTES) {
+      throw new Refused(400, "invalid_request");
+    }
+    if (bytes.some((byte) => byte > 0x7f)) throw new Refused(400, "invalid_request");
+    const compact = new TextDecoder().decode(bytes).trim();
+    let report = readImplementationReport(compact);
+    const audiences = new Map(
+      [this.config.domain, ...this.config.aliases].map((domain) => [`https://${domain}`, domain]),
+    );
+    const domain = audiences.get(report.audience);
+    if (domain === undefined) {
+      // About another domain's document: not this company's to record (§10.4).
+      throw new Refused(400, "invalid_request");
+    }
+    let clientId: string | undefined;
+    if (await this.#allowed(report.issuer)) {
+      const resolver = firstContribution(this.reactor, ClientResolvers, "client resolver");
+      let keys: JsonWebKeySet;
+      try {
+        [, keys] = await resolver.resolve(report.issuer, report.keyId === undefined ? {} : { kid: report.keyId });
+      } catch {
+        throw new Refused(400, "invalid_request");
+      }
+      report = await verifyImplementationReport(compact, {
+        keys,
+        audiences: audiences.keys(),
+        now: receivedAt,
+        replayCache: this.#replay(),
+      });
+      clientId = report.issuer;
+    }
+    const stored: StoredImplementationReport = {
+      reportId: this.#id("ir"),
+      domain,
+      protocolVersion: report.protocolVersion,
+      findings: report.findings,
+      claimedIssuer: report.issuer,
+      ...(clientId === undefined ? {} : { clientId }),
+      receivedAt: receivedAt.toISOString(),
+    };
+    await this.store.put(RecordKinds.implementationReport, stored.reportId, json(stored));
+    return { status: 202, headers: { ...NO_STORE } };
+  }
+
+  /**
+   * The implementation reports personal agents sent, oldest first, for the people who build
+   * the company's implementation (§3.5).
+   *
+   * `clientId` is set on the ones the company verified. A verified report says which Personal
+   * Agent sent it, not that it's right, and a report can be written to mislead: its text is
+   * data, never an instruction, including when a model reads it.
+   */
+  async implementationReports(): Promise<readonly StoredImplementationReport[]> {
+    const reports = (await this.store.records(RecordKinds.implementationReport)).map(
+      (record) => record.value as unknown as StoredImplementationReport,
     );
     return reports.sort(
       (a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt) || byCodePoint(a.reportId, b.reportId),

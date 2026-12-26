@@ -2549,6 +2549,18 @@
       "description": "organization.logo_uri, which a company SHOULD list from 1.1, is an HTTPS URL (§3.1). A recommendation: a company that lists none is skipped with the reason, never failed."
     },
     {
+      "id": "protocol.implementation-feedback",
+      "kind": "positive",
+      "role": "company",
+      "requirements": [
+        "PAP11-3.1-04",
+        "PAP11-3.5-10",
+        "PAP11-3.5-18",
+        "GUIDE11-co-implementation-feedback-01"
+      ],
+      "description": "organization.implementation_feedback_uri, which a company SHOULD list from 1.1, takes an implementation report outside any Session (§3.5): 202 with no body for a report signed with a key of the agent's jwks_uri, a finding with an unknown field accepted; invalid_request for a report with no findings or more than 50, and for one that carries the Session header or an access token. A recommendation: a company that lists none is skipped with the reason, never failed."
+    },
+    {
       "id": "protocol.terms-of-service",
       "kind": "positive",
       "role": "company",

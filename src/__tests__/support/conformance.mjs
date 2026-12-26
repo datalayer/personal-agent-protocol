@@ -80,6 +80,9 @@ import {
   LISTED_TASK_ID,
   LISTED_TASKS_SINCE,
   LOGO_RECOMMENDED_SINCE,
+  IMPLEMENTATION_FEEDBACK_SINCE,
+  companyImplementationFeedback,
+  implementationReportClaims,
   MAX_LISTED_TASKS,
   OFFLINE_ACCESS_SCOPE,
   conversationEndpoint,
@@ -2207,6 +2210,63 @@ caseFor("protocol.organization-logo")(async (ctx) => {
   }
   // Discovery checked it is an HTTPS URL; the document is used with it.
   check(logo.startsWith("https://"), "the logo is an HTTPS URL");
+});
+
+caseFor("protocol.implementation-feedback")(async (ctx) => {
+  // organization.implementation_feedback_uri, which a company SHOULD list from 1.1, takes a
+  // report outside any Session (§3.5): 202 with no body for one signed with a key of the agent's
+  // jwks_uri; invalid_request for one with the Session header or an access token, for one with no
+  // findings, and for one with more than 50. A recommendation: a company that lists none is
+  // skipped with the reason, never failed.
+  const company = await ctx.company();
+  const target = companyImplementationFeedback(company);
+  const version = companySessionVersion(company);
+  if (!versionDefines(version, IMPLEMENTATION_FEEDBACK_SINCE)) {
+    // Before 1.1, which defines it, there is nothing to send and nothing to check (§3.4).
+    check(target === undefined, `no implementation report is sent at ${version}`);
+    return;
+  }
+  if (target === undefined) {
+    throw new SkipCase(
+      "the company lists no organization.implementation_feedback_uri, which 1.1" +
+        " recommends (SHOULD, §3.1, §3.5): it can be a log that answers 202",
+    );
+  }
+  const finding = {
+    summary: "Conformance check of the implementation feedback endpoint",
+    description: "Sent by a conformance suite: nothing to fix.",
+  };
+  const identity = ctx.agent.identity;
+  const signer = new JoseSigner({ privateKey: identity.privateKey, algorithm: "ES256", keyId: identity.kid });
+  const post = async (findings, headers = {}) => {
+    const claims = implementationReportClaims({
+      clientId: identity.clientId,
+      target,
+      findings: [finding],
+      now: ctx.now(),
+    });
+    const compact = await signer.sign({ ...claims, findings }, { purpose: "implementation_report" });
+    return ctx.send("POST", target.uri, {
+      headers: { "Content-Type": "application/jwt", ...headers },
+      body: compact.reveal(),
+    });
+  };
+  const accepted = await post([finding]);
+  check(accepted.status === 202, `a report is accepted with 202, got ${accepted.status}`);
+  check((await accepted.text()) === "", "202 has no body");
+  const later = await post([{ ...finding, severity: "a field it doesn't recognize" }]);
+  check(later.status === 202, "a finding with a field it doesn't recognize is accepted");
+  await expectRefusal(await post([]), 400, "invalid_request", "a report with no findings");
+  await expectRefusal(await post(Array(51).fill(finding)), 400, "invalid_request", "51 findings");
+  const session = await ctx.session(ctx.newUser());
+  const inSession = await ctx.auth(session, "POST", target.uri);
+  await expectRefusal(await post([finding], inSession), 400, "invalid_request", "a report with the Session header");
+  await expectRefusal(
+    await post([finding], { Authorization: "Bearer conformance" }),
+    400,
+    "invalid_request",
+    "a report with an access token",
+  );
 });
 
 caseFor("protocol.terms-of-service")(async (ctx) => {

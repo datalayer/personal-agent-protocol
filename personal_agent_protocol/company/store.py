@@ -65,6 +65,9 @@ REPLAY = "replay"
 SIGN_IN_ATTEMPTS = "sign_in_attempts"
 #: A feedback report a personal agent sent (§8), kept for the company's operator.
 FEEDBACK = "feedback"
+#: An implementation report a personal agent sent outside any Session (§3.5, from 1.1),
+#: kept for the people who build the company's implementation.
+IMPLEMENTATION_REPORT = "implementation_report"
 #: A DPoP nonce the company gave, accepted in a proof until it expires (RFC 9449 §8).
 DPOP_NONCE = "dpop_nonce"
 #: An API write's `Idempotency-Key` in one Session, and its original response (guides, *Retries*).
@@ -106,6 +109,7 @@ RECORD_KINDS = (
     REPLAY,
     SIGN_IN_ATTEMPTS,
     FEEDBACK,
+    IMPLEMENTATION_REPORT,
     DPOP_NONCE,
     IDEMPOTENCY,
     DELEGATED_KEY,
@@ -1333,6 +1337,55 @@ class StoredFeedback:
 
 
 @dataclass(frozen=True)
+class StoredImplementationReport:
+    """An implementation report as the company received it (§3.5): data, never
+    instructions, including when a model reads it.
+
+    `domain` is the one of the company's domains its `aud` names; `protocol_version` the
+    version the findings are measured against; `findings` as sent, with fields the company
+    doesn't recognize, and without references of types it doesn't recognize. `client_id`
+    is the Personal Agent that sent it, set only when the company verified the report;
+    `claimed_issuer` is the report's `iss`, which anyone can write. It names no User and
+    no Session: a request that carried the Session header or a token was never recorded.
+    """
+
+    report_id: str
+    domain: str
+    protocol_version: str
+    findings: tuple[JsonObject, ...]
+    claimed_issuer: str
+    client_id: str | None
+    received_at: datetime
+
+    @property
+    def verified(self) -> bool:
+        return self.client_id is not None
+
+    def to_json(self) -> JsonObject:
+        return {
+            "report_id": self.report_id,
+            "domain": self.domain,
+            "protocol_version": self.protocol_version,
+            "findings": [dict(finding) for finding in self.findings],
+            "claimed_issuer": self.claimed_issuer,
+            "client_id": self.client_id,
+            "received_at": _time(self.received_at),
+        }
+
+    @classmethod
+    def from_json(cls, value: JsonObject) -> StoredImplementationReport:
+        return cls(
+            report_id=value["report_id"],
+            domain=value["domain"],
+            protocol_version=value["protocol_version"],
+            findings=tuple(value["findings"]),
+            claimed_issuer=value["claimed_issuer"],
+            client_id=value["client_id"],
+            received_at=_parse(value["received_at"]),
+        )
+
+
+@dataclass(frozen=True)
 class IssuedNonce:
     """A DPoP nonce the company gave: accepted in a proof until the record expires."""
 
@@ -1391,6 +1444,7 @@ RECORD_TYPES: dict[str, Callable[[JsonObject], Any]] = {
     REPLAY: ReplayMark.from_json,
     SIGN_IN_ATTEMPTS: SignInAttempts.from_json,
     FEEDBACK: StoredFeedback.from_json,
+    IMPLEMENTATION_REPORT: StoredImplementationReport.from_json,
     DPOP_NONCE: IssuedNonce.from_json,
     IDEMPOTENCY: IdempotencyRecord.from_json,
     DELEGATED_KEY: DelegatedKeyUse.from_json,

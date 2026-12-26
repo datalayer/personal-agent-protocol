@@ -6,6 +6,77 @@
 
 # Changelog
 
+## 1.1.0a6 (2026-12-26)
+
+A pre-release (PyPI `1.1.0a6`, npm `1.1.0-alpha.6` under the dist-tag `alpha`): `pip install`
+and `npm install` without a version keep giving 1.0.4. It takes over the one change upstream's
+unpublished draft 1.1 made after `1eef4ec`, through upstream commit `1dccb1c` (23 December
+2026), in both SDKs. Upstream's 1.0 is unchanged, and so is the default: 1.0 on the wire, and
+the addition off until a caller names 1.1.
+
+- **Implementation feedback (draft 3, 3.1, 3.5, 4.1, 5.2, 9.3, 10.4, 10.7; upstream `1dccb1c`,
+  #238).** A Company lists `organization.implementation_feedback_uri`, where Personal Agents
+  report problems with its implementation as a whole, such as a scope description that doesn't
+  say what the scope allows, or a tool description too thin for an approval prompt. A report is
+  sent outside any Session, with no User data, as a `poppy-implementation-report+jwt` signed
+  with a key from the agent's `jwks_uri`.
+  - *A Personal Agent* reads where to send from `DiscoveredCompany.implementation_feedback`
+    (`companyImplementationFeedback`): an `ImplementationFeedbackTarget`, or none when the
+    Company lists no URL or the version it is used at isn't 1.1. It writes
+    `ImplementationFinding`s (a `summary`, a `description`, up to 10 `ImplementationReference`s:
+    `openapi`, `mcp`, `web`, or `poppy`, a document's URL and a JSON Pointer), keeps them in
+    `ImplementationReports`, and sends them with `ImplementationFeedbackClient.flush`: each
+    problem once and not again to the same Company within 30 days, one report with up to 50
+    findings, at most one report a day for each Company. `report` sends one report at once.
+    The request carries no Session header, access token or cookies, goes only to a public
+    address, and a redirect is refused. `check_implementation_findings`
+    (`checkImplementationFindings`) refuses an `openapi` or `mcp` reference to an API the
+    Company's `poppy.json` doesn't list, a `poppy` reference to a document the agent didn't
+    read, anything that reads as a JWT, and the values the caller names as identifying a User or
+    a Session (`withheld`). `implementation_report_claims` (`implementationReportClaims`) builds
+    the claims: no `sub`, `aud` the document's `https://{organization.domain}`.
+  - *An agent that sends none.* A Personal Agent whose keys sign blindly, or whose `client_id`
+    identifies a single User, sends no implementation report:
+    `ImplementationFeedbackClient(..., single_user=True)` (`singleUser`) and a `pap.signer` that
+    says `signs_blindly` (`signsBlindly`) are refused with `implementation_reports_not_allowed`
+    before anything is signed or sent, and `BlindJoseSigner` refuses the purpose itself. Such
+    an agent reports problems in feedback reports in a Session.
+  - *A document that fails the issuer check.* A `poppy.json` that passes the host check and
+    whose domain is missing from its issuer's `protected_resources` is still
+    `domain_not_authorized`; the error's `details` now carry where to report it, read with
+    `implementation_report_target` (`implementationReportTarget`), and the document is used
+    for nothing else.
+  - *A Company* turns it on by serving 1.1: `CompanyConfig.implementation_feedback`
+    (`implementationFeedback`, on by default) lists the URL in its 1.1 document and takes
+    reports at `/poppy/implementation-feedback`. A request with the Session header or an
+    `Authorization` header is `invalid_request` and is not recorded; cookies are neither needed
+    nor a reason to refuse. A report from an agent the company's policy accepts is verified
+    (`verify_implementation_report`, `verifyImplementationReport`: the client metadata document
+    at `iss`, the signature in `ES256` or `PS384`, `typ`, `aud` one of the company's domains,
+    not expired, a `jti` once) and attributed to it; one from any other `iss` is recorded
+    unverified, attributed to no one, with nothing fetched for it
+    (`read_implementation_report`, `readImplementationReport`). A report is never refused for
+    its `protocol_version`, a finding's unknown fields are kept and references of unknown types
+    ignored, and a report is never accepted as a client assertion, a Session JWT or a
+    delegation. Answered 202 with no body; limited by address through `pap.company.rateLimit`.
+    `CompanyService.implementation_reports()` (`implementationReports()`) gives what was kept,
+    as data: a verified report says who sent it, not that it's right.
+  - `pap.signer` has a third purpose, `implementation_report`, whose `typ` is
+    `IMPLEMENTATION_REPORT_TYPE`: a host that contributes its own signer signs it with a key of
+    `jwks_uri`, or refuses it when that key signs blindly.
+- `DRAFT_PROTOCOL_REVISION` is `2026-12-23`.
+- The conformance suite has one more case, `protocol.implementation-feedback`: 202 for a signed
+  report, `invalid_request` for one with no findings, with 51, with the Session header or with
+  an access token; skipped with the reason at a company that lists no URL. Nothing to check
+  before 1.1.
+- In the requirement ledger: `PAP11-3.1-04`, `PAP11-3-02`, `PAP11-3.5-01` to `PAP11-3.5-18`,
+  and four guide entries. Partial, with the reason: what in a finding's text is User data or a
+  secret beyond what the SDK can recognize (`PAP11-3.5-01`, `-02`), how a host's own resolver
+  caches client metadata (`-14`), and who reads the kept reports (`-17`). Not the SDK's: not
+  reporting a task the Company lists as excluded (`-08`), the host's choice of findings.
+- In Node the report is sent after the URL safety check, without socket pinning, as the other
+  fetches are.
+
 ## 1.1.0a5 (2026-12-20)
 
 A pre-release (PyPI `1.1.0a5`, npm `1.1.0-alpha.5` under the dist-tag `alpha`): `pip install`

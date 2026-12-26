@@ -303,6 +303,51 @@ client returns `None`) or, when the task can be done after all, `200` with an
 response and a Session header destination (§5.2): a company's APIs may also have
 feedback operations, meant for other clients.
 
+## Implementation feedback (§3.5, draft 1.1)
+
+A problem with a company's implementation as a whole is the same for every user: a
+scope description that doesn't say what the scope allows, an action that should
+return an operation and doesn't, a tool description too thin for a clear approval
+prompt. From draft 1.1 a personal agent can tell the company, outside any Session.
+It is off until the agent names 1.1 (`protocol_versions=("1.1",)`,
+`protocolVersions: ["1.1"]`) and the company serves it.
+
+- **Where.** `company.implementation_feedback` (`companyImplementationFeedback(company)`)
+  is the target, or nothing when the company lists no
+  `organization.implementation_feedback_uri` or is used at 1.0. A `poppy.json` that
+  passes the host check and whose domain its issuer doesn't list is still refused
+  with `domain_not_authorized`; `implementation_report_target(error)`
+  (`implementationReportTarget`) reads from that error where to report it, and the
+  document is used for nothing else.
+- **What.** An `ImplementationFinding` has a `summary` (at most 200 characters), an
+  optional `description` (what you expected, what you found, what would fix it; at
+  most 4,000) and up to 10 references: `ImplementationReference.poppy(url, pointer)`
+  for a field of the document you read, `openapi` and `mcp` for an API the company's
+  `poppy.json` lists, `web` for a page. No user data and no secret: no names,
+  account or order identifiers, content of a user's requests or conversations, User
+  ID, Agent ID, `sid` or Session JWT. Replace the values of a request or response you
+  quote with placeholders, and link no page whose URL identifies a user, account,
+  order or Session. Pass the identifiers you know as `withheld`: a finding that
+  holds one, or anything that reads as a JWT, is refused before it is signed.
+- **When.** Keep findings in an `ImplementationReports` (`note`), and send them with
+  `ImplementationFeedbackClient.flush(target, reports)`: each problem once, not again
+  to the same company within 30 days, one report with up to 50 findings, at most one
+  report a day for each company. A review of a company's setup goes as one report
+  with a finding for each problem (`report(target, findings)`). Don't report a task
+  the company lists as excluded.
+- **How it is sent.** A JWT, `poppy-implementation-report+jwt`, signed by `pap.signer`
+  with the purpose `implementation_report`: a key from your `jwks_uri`, never a
+  delegated key. The request carries no Session header, access token or cookies,
+  and a redirect is refused. The company answers `202`; a refusal is a
+  `FeedbackError` (`invalid_request`, `rate_limited` with `Retry-After`), never
+  retried by the client, and the findings stay waiting.
+- **Who sends none.** A personal agent whose keys sign blindly, or whose `client_id`
+  identifies a single user, must not send implementation reports: its systems would
+  see which companies a user works with, or `iss` would identify the user.
+  `ImplementationFeedbackClient(..., single_user=True)` (`singleUser: true`) and a
+  blind signer are refused with `implementation_reports_not_allowed`. Report the
+  problem in a feedback report in a Session instead.
+
 ## Skills a company publishes (§9.4)
 
 A company may put a `skill_index` in its tasks response: an Agent Skills discovery

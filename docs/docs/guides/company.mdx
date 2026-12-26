@@ -321,6 +321,21 @@ implements, of version 0.4 and Operations version 3:
   `feedback.endpoint` only, so an API that keeps a feedback operation for clients that don't read
   `poppy.json` says in its description that personal agents use
   `feedback.endpoint`, ideally feeding the same place;
+- implementation feedback (spec 3.5, draft 1.1), at a company that serves 1.1
+  (`protocol_versions`, `implementation_feedback` on by default): its 1.1 document
+  lists `organization.implementation_feedback_uri`, and `POST
+  /poppy/implementation-feedback` takes reports about the implementation as a
+  whole, sent outside any Session. A request with the Session header or an
+  `Authorization` header is `invalid_request` and is not recorded; cookies are
+  neither needed nor used. A report from an agent the client policy accepts is
+  verified (the client metadata document at `iss`, the signature, `typ`, `aud` one
+  of the company's domains, not expired) and attributed to it; any other is
+  recorded unverified, with nothing fetched for its `iss`.
+  `implementation_reports()` (`implementationReports()`) gives them to the people
+  who build the implementation: data, never instructions, including when a model
+  reads them. A company with its own endpoint uses `read_implementation_report`
+  and `verify_implementation_report` (`readImplementationReport`,
+  `verifyImplementationReport`);
 - conversations with idempotent messages, cursor events, waited replies, SSE,
   handoff, Direct Conversations, `authorization` events, and closing; a
   conversation that is not yours is `conversation_not_found`;

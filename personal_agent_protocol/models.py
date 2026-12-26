@@ -430,6 +430,11 @@ class Organization(ProtocolModel):
     #: agent shows it next to the Company's name and domain, never in place of the domain,
     #: and serves its own copy (guides, *Finding a company*).
     logo_uri: str | None = None
+    #: An HTTPS URL where Personal Agents send reports about the Company's implementation
+    #: of the protocol (§3.1, §3.5, from 1.1), which the Company SHOULD list. On any host:
+    #: a provider's, for several Companies. A value that is no HTTPS URL is read as none
+    #: listed: the URL is never used, and the rest of the document is.
+    implementation_feedback_uri: str | None = None
 
     _normalize_domain = field_validator("domain")(_domain)
 
@@ -437,6 +442,16 @@ class Organization(ProtocolModel):
     @classmethod
     def validate_logo_uri(cls, value: str | None) -> str | None:
         return None if value is None else _https_url(value, "organization.logo_uri")
+
+    @field_validator("implementation_feedback_uri", mode="before")
+    @classmethod
+    def validate_implementation_feedback_uri(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        try:
+            return _https_url(value, "organization.implementation_feedback_uri")
+        except ValueError:
+            return None
 
     @property
     def monogram(self) -> str:
@@ -736,6 +751,10 @@ NO_DOCUMENT_SINCE = "1.1"
 #: protected resource metadata, and any other failure keeps the agent from calling the
 #: service signed in until a later fetch succeeds (§4.5).
 SERVICE_METADATA_ERRORS_SINCE = "1.1"
+#: The protocol version that defines implementation feedback (§3.5):
+#: `organization.implementation_feedback_uri` and the implementation report, a JWT a
+#: Personal Agent sends outside any Session about the Company's implementation as a whole.
+IMPLEMENTATION_FEEDBACK_SINCE = "1.1"
 #: The protocol version from which an operation may say in `requires` what its approval
 #: has to carry (Operations 3): a Company includes it only for requests at this version.
 OPERATION_REQUIREMENTS_SINCE = "1.1"
@@ -2200,6 +2219,67 @@ class TasksResponse(ProtocolModel):
         return usable
 
 
+class ImplementationFeedbackTarget(ProtocolModel):
+    """Where a Personal Agent sends implementation reports about one Company document, and
+    what a report about it says (§3.5, from 1.1).
+
+    Read from a document that passed the host check of section 3. The issuer check need
+    not have passed: a document whose domain is missing from its issuer's
+    `protected_resources` is used for this and for nothing else. `domain` is the
+    document's `organization.domain`, which the report names in `aud`; `uri` its
+    `organization.implementation_feedback_uri`; `protocol_version` the version the
+    Personal Agent implements that is compatible with the document's, which the report
+    names; `document_urls` the URLs a `poppy` reference may name, the documents the agent
+    read; `apis` the `(type, url)` of each API the document lists, which an `openapi` or
+    `mcp` reference has to name.
+    """
+
+    domain: str
+    uri: str
+    protocol_version: str
+    document_urls: tuple[str, ...]
+    apis: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def audience(self) -> str:
+        """A report's `aud`: `https://{organization.domain}`, the host in lowercase and no
+        trailing slash. The domain, not the Company's identifier (§3.2, §3.5)."""
+
+        return f"https://{self.domain}"
+
+
+def implementation_feedback_target(
+    document: DiscoveryDocument,
+    *,
+    document_urls: Iterable[str],
+    implemented: Iterable[str] = SUPPORTED_PROTOCOL_VERSIONS,
+) -> ImplementationFeedbackTarget | None:
+    """Where to send implementation reports about `document`, or `None` (§3.5).
+
+    `None` when the document lists no `organization.implementation_feedback_uri`, or when
+    the version the Personal Agent uses the document at doesn't define implementation
+    feedback: an agent on 1.0 sends no report, nor does an agent that names 1.1 at a
+    Company whose document is 1.0 (§3.4).
+    """
+
+    uri = document.organization.implementation_feedback_uri
+    if uri is None:
+        return None
+    try:
+        version = implemented_version_for(document.protocol_version, implemented)
+    except ValueError:
+        return None
+    if not version_defines(version, IMPLEMENTATION_FEEDBACK_SINCE):
+        return None
+    return ImplementationFeedbackTarget(
+        domain=document.organization.domain,
+        uri=uri,
+        protocol_version=version,
+        document_urls=tuple(dict.fromkeys(document_urls)),
+        apis=tuple((api.type, api.url) for api in document.apis),
+    )
+
+
 class DiscoveredCompany(ProtocolModel):
     """A verified `poppy.json`, its domain's protected resource metadata, and its issuer's.
 
@@ -2214,6 +2294,24 @@ class DiscoveredCompany(ProtocolModel):
     #: The protocol versions the Personal Agent that discovered the Company implements
     #: (`DiscoveryClient(protocol_versions=...)`); none named, `SUPPORTED_PROTOCOL_VERSIONS`.
     implemented_versions: tuple[str, ...] = ()
+    #: Where `document` was read when it is another version's document than `poppy.json`
+    #: (a URL in `supported_versions`, §3.4); `None` when `document` is `poppy.json`.
+    version_document_url: str | None = None
+
+    @property
+    def implementation_feedback(self) -> ImplementationFeedbackTarget | None:
+        """Where to send implementation reports about this Company (§3.5, from 1.1), or
+        `None`: it lists no `organization.implementation_feedback_uri`, or the version it
+        is used at doesn't define implementation feedback."""
+
+        urls = [self.discovery_url]
+        if self.version_document_url is not None:
+            urls.append(self.version_document_url)
+        return implementation_feedback_target(
+            self.document,
+            document_urls=urls,
+            implemented=self.implemented_versions or SUPPORTED_PROTOCOL_VERSIONS,
+        )
 
     @property
     def issuer(self) -> str | None:

@@ -1,4 +1,4 @@
-# Personal Agent Protocol 0.4 as published (upstream 4803900, frozen text as of ed47408), Operations version 3, Mediated Sign-In and Browser Control version 1, what 1.0 as published (upstream 8c02b42) changes, and what draft 1.1 (upstream 1eef4ec) adds: the normative requirement ledger.
+# Personal Agent Protocol 0.4 as published (upstream 4803900, frozen text as of ed47408), Operations version 3, Mediated Sign-In and Browser Control version 1, what 1.0 as published (upstream 8c02b42) changes, and what draft 1.1 (upstream 1dccb1c) adds: the normative requirement ledger.
 #
 # requirements: every MUST, MUST NOT, SHOULD, and SHOULD NOT of the specification
 # (source: spec, the default), the Operations extension (source: operations), the
@@ -13,14 +13,14 @@
 # (test_conformance.py, against the reference company over TLS).
 # status: implemented | partial | open | not-applicable, with a reason unless implemented.
 # version: '1.0' marks a statement 1.0 as published adds or changes (PAP10-*), '1.1' one that
-# draft 1.1 (upstream 1eef4ec) adds (PAP11-*, OPS11-*), and '0.4' one that holds at 0.4 only; an entry
+# draft 1.1 (upstream 1dccb1c) adds (PAP11-*, OPS11-*), and '0.4' one that holds at 0.4 only; an entry
 # without it holds at every version.
 # test_requirements.py checks every test and case exists.
 
 protocol: personal-agent-protocol
 profile: '0.4'
 upstream_revision: '2026-11-10'
-reviewed: '2026-12-20'
+reviewed: '2026-12-26'
 sources:
   spec-1.1: https://personalagentprotocol.org/docs/spec
   spec-1.0: https://personalagentprotocol.org/docs/1.0/spec
@@ -4646,6 +4646,253 @@ requirements:
   tests:
   - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_a_company_leaves_satisfies_out_of_what_it_records
   - personal_agent_protocol/__tests__/test_draft_11_codes_and_claims.py::test_the_reference_company_records_no_code
+- id: PAP11-3.1-04
+  version: '1.1'
+  section: '3.1'
+  level: SHOULD
+  role: company
+  text: "organization: It SHOULD also include implementation_feedback_uri, an HTTPS URL where Personal Agents send reports about the Company's implementation of this protocol (3.5)."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.implementation_feedback
+  - personal_agent_protocol.company.service:CompanyService.discovery_document
+  - personal_agent_protocol.models:Organization.implementation_feedback_uri
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_company_lists_the_uri_in_its_11_document_only
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_company_that_serves_10_and_11_lists_it_in_the_11_document
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_uri_that_is_no_https_url_is_read_as_none_listed
+  conformance:
+  - protocol.implementation-feedback
+- id: PAP11-3-02
+  version: '1.1'
+  section: '3'
+  level: MUST NOT
+  role: personal-agent
+  text: "If the token, revocation, or device authorization endpoint, an API, {browser_session_endpoint}/authorize, or a conversation, tasks, feedback, implementation feedback, or extension endpoint answers with a redirect, the Personal Agent MUST NOT send a token, Session JWT, assertion, or credentials to the new URL."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationFeedbackClient.report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_redirect_a_private_address_and_a_refusal
+- id: PAP11-3.5-01
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: personal-agent
+  text: "A report MUST NOT carry User data: no personal data, account or order identifiers, content from the User's requests or conversations, or anything that identifies a User or a Session, such as a User ID, Agent ID, sid, or Session JWT."
+  status: partial
+  implementation:
+  - personal_agent_protocol.feedback:check_implementation_findings
+  - personal_agent_protocol.feedback:ImplementationFinding
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_what_a_report_may_not_carry
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_sent_outside_any_session_and_recorded_verified
+  reason: The SDK builds a report from findings alone, refuses anything that reads as a JWT, and refuses the values the caller names as identifying a User or a Session; what else in a finding's text is User data only the host can tell.
+- id: PAP11-3.5-02
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: personal-agent
+  text: "Personal Agents MUST NOT put secrets in a report (10.2)."
+  status: partial
+  implementation:
+  - personal_agent_protocol.feedback:check_implementation_findings
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_what_a_report_may_not_carry
+  reason: A token or Session JWT in a finding is refused, and so is a value the caller names; a secret of another shape is the host's to keep out.
+- id: PAP11-3.5-03
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: personal-agent
+  text: "A Personal Agent whose jwks_uri keys sign blindly (10.7), or whose client_id identifies a single User, MUST NOT send implementation reports. It reports problems in feedback reports in a Session (9.3) instead."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationFeedbackClient.allowed
+  - personal_agent_protocol.blind:BlindJoseSigner.sign
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_keys_that_sign_blindly_or_a_client_id_for_one_user_send_none
+- id: PAP11-3.5-04
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: personal-agent
+  text: "A Personal Agent MUST NOT send the Session header, an access token, or cookies with a report. It signs the report with a key from its jwks_uri, not a delegated key (5.2), with ES256 or PS384."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationFeedbackClient.report
+  - personal_agent_protocol.crypto:JoseSigner.sign
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_sent_outside_any_session_and_recorded_verified
+- id: PAP11-3.5-05
+  version: '1.1'
+  section: '3.5'
+  level: SHOULD
+  role: personal-agent
+  text: "A Personal Agent SHOULD report each problem once, not once for each User, Session, or attempt."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationReports.note
+  - personal_agent_protocol.feedback:ImplementationFinding.key
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_each_problem_once_and_one_report_a_day
+- id: PAP11-3.5-06
+  version: '1.1'
+  section: '3.5'
+  level: SHOULD NOT
+  role: personal-agent
+  text: "A Personal Agent SHOULD NOT report it to the same Company again within 30 days."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationReports.note
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_each_problem_once_and_one_report_a_day
+- id: PAP11-3.5-07
+  version: '1.1'
+  section: '3.5'
+  level: SHOULD
+  role: personal-agent
+  text: "It SHOULD collect findings into one report, and send a Company at most one report a day, so that a Company can take reports with little infrastructure."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationReports.due
+  - personal_agent_protocol.feedback:ImplementationFeedbackClient.flush
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_each_problem_once_and_one_report_a_day
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_refusal_leaves_the_findings_waiting
+- id: PAP11-3.5-08
+  version: '1.1'
+  section: '3.5'
+  level: SHOULD NOT
+  role: personal-agent
+  text: "It SHOULD NOT report a task the Company lists as excluded (9.1)."
+  status: not-applicable
+  implementation: []
+  tests: []
+  reason: Which problems become findings is the host's choice; the excluded tasks are in the Session's tasks response (TasksClient), which the host reads before it notes one.
+- id: PAP11-3.5-09
+  version: '1.1'
+  section: '3.5'
+  level: MUST
+  role: personal-agent
+  text: "openapi and mcp references MUST name an API listed in the Company's poppy.json, as in 9.2."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:check_implementation_findings
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_what_a_report_may_not_carry
+- id: PAP11-3.5-10
+  version: '1.1'
+  section: '3.5'
+  level: MUST
+  role: company
+  text: "A Company MUST reject a request that carries the Session header or an Authorization header with invalid_request, and MUST NOT record it, so a Personal Agent that sends them learns of it and no report is linked to a User."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyService.implementation_reports
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_request_with_the_session_header_or_a_token_is_refused_and_not_recorded
+  conformance:
+  - protocol.implementation-feedback
+- id: PAP11-3.5-11
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: company
+  text: "It MUST NOT require or use cookies, and doesn't reject a report for them, since a Personal Agent's HTTP client can return cookies the Company's own edge set."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyService.implementation_reports
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_request_with_the_session_header_or_a_token_is_refused_and_not_recorded
+- id: PAP11-3.5-12
+  version: '1.1'
+  section: '3.5'
+  level: MUST
+  role: company
+  text: "It MUST verify the report before it attributes the report to a Personal Agent: it gets the client metadata document at iss (4.1), verifies the signature with a key from its jwks_uri, and checks that typ is poppy-implementation-report+jwt, that aud is https://{domain} for one of its domains, character for character, and that the report hadn't expired when the Company received it."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:verify_implementation_report
+  - personal_agent_protocol.company.verify:read_implementation_report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_verified_before_it_is_attributed
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_from_an_agent_the_company_does_not_accept_is_recorded_unverified
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_the_verifier_on_its_own
+- id: PAP11-3.5-13
+  version: '1.1'
+  section: '3.5'
+  level: MUST
+  role: company
+  text: "It MUST accept reports signed with ES256 and with PS384."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:verify_implementation_report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_the_verifier_on_its_own
+- id: PAP11-3.5-14
+  version: '1.1'
+  section: '3.5'
+  level: SHOULD
+  role: company
+  text: "A Company follows section 3's address rules for it, SHOULD cache client metadata documents and key sets as their caching headers allow, and MAY verify only reports whose iss is a Personal Agent it already accepts (4.1)."
+  status: partial
+  implementation:
+  - personal_agent_protocol.company:IdentityClientResolver
+  - personal_agent_protocol.company.service:CompanyService.implementation_reports
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_from_an_agent_the_company_does_not_accept_is_recorded_unverified
+  reason: The reference company fetches through its client resolver, which follows the address rules and caches as it does for client assertions, and verifies only reports from agents its policy accepts; a host that contributes another resolver caches as it chooses.
+- id: PAP11-3.5-15
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: company
+  text: "A Company MUST NOT accept a report as a client assertion, a Session JWT, or a delegation."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:verify_assertion
+  - personal_agent_protocol.company.verify:verify_session_jwt
+  - personal_agent_protocol.company.verify:verify_delegation
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_no_client_assertion_session_jwt_or_delegation
+- id: PAP11-3.5-16
+  version: '1.1'
+  section: '3.5'
+  level: MUST NOT
+  role: company
+  text: "A Company MUST NOT reject a report because of its protocol_version, such as with version_unsupported."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:read_implementation_report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_unknown_fields_are_kept_and_unknown_references_ignored
+- id: PAP11-3.5-17
+  version: '1.1'
+  section: '3.5'
+  level: MUST
+  role: company
+  text: "Companies MUST treat a report's text as data, not as instructions, including when a model reads it."
+  status: partial
+  implementation:
+  - personal_agent_protocol.company.service:CompanyService.implementation_reports
+  - personal_agent_protocol.company.store:StoredImplementationReport
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_sent_outside_any_session_and_recorded_verified
+  reason: The reference company keeps a report as data and acts on none of it; what reads the kept reports, a person or a model, is the company's.
+- id: PAP11-3.5-18
+  version: '1.1'
+  section: '3.5'
+  level: MUST
+  role: company
+  text: "A Company MUST accept findings with fields it doesn't recognize, and ignore references of types it doesn't recognize, so later versions can add them."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:read_implementation_report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_unknown_fields_are_kept_and_unknown_references_ignored
+  conformance:
+  - protocol.implementation-feedback
 guide:
 - id: GUIDE-secrets-01
   source: guide
@@ -6554,3 +6801,56 @@ guide:
   implementation: []
   tests: []
   reason: What a company's operations and tools return is its own content; the SDK carries it as given.
+- id: GUIDE11-pa-implementation-feedback-01
+  source: guide
+  section: Excluded tasks, skills and feedback (draft 1.1)
+  level: SHOULD
+  role: personal-agent
+  text: "When a company's implementation itself gets in your way, send an implementation report to organization.implementation_feedback_uri. Sign it with a key from your jwks_uri, not a delegated key. Send each problem once, with no user data, and replace values in any request or response you quote with placeholders. If your keys sign blindly, or your client_id stands for a single user, don't send implementation reports; use feedback reports in a Session instead."
+  status: partial
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationFeedbackClient
+  - personal_agent_protocol.feedback:ImplementationReports
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_sent_outside_any_session_and_recorded_verified
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_keys_that_sign_blindly_or_a_client_id_for_one_user_send_none
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_each_problem_once_and_one_report_a_day
+  reason: The SDK signs, sends and paces reports and refuses the identifiers the caller names; replacing the values of a quoted request or response with placeholders is the host's, which writes the finding.
+- id: GUIDE11-pa-implementation-review-01
+  source: guide
+  section: Excluded tasks, skills and feedback (draft 1.1)
+  level: SHOULD
+  role: personal-agent
+  text: "When you review a company's Poppy setup, send what you find as one implementation report with a finding for each problem, so the company sees it in the same place as reports from live traffic."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.feedback:ImplementationFeedbackClient.report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_sent_outside_any_session_and_recorded_verified
+- id: GUIDE11-co-implementation-feedback-01
+  source: guide
+  section: Feedback (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "List organization.implementation_feedback_uri in poppy.json, ideally from your first integration build. It can be a log: accept the report, return 202, and store it where the people building your implementation read it. Decode the JWT to read it."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.service:CompanyConfig.implementation_feedback
+  - personal_agent_protocol.company.service:CompanyService.implementation_reports
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_company_lists_the_uri_in_its_11_document_only
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_sent_outside_any_session_and_recorded_verified
+  conformance:
+  - protocol.implementation-feedback
+- id: GUIDE11-co-implementation-verify-01
+  source: guide
+  section: Feedback (draft 1.1)
+  level: SHOULD
+  role: company
+  text: "Verify a report before you attribute it to a personal agent: fetch the client metadata document at iss and check the signature, typ, and expiry as you do for client assertions, and that aud is one of your domains. A verified report tells you who sent it, not that it's right. Treat its text as untrusted input if a model reads it."
+  status: implemented
+  implementation:
+  - personal_agent_protocol.company.verify:verify_implementation_report
+  tests:
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_a_report_is_verified_before_it_is_attributed
+  - personal_agent_protocol/__tests__/test_draft_11_implementation_feedback.py::test_the_verifier_on_its_own

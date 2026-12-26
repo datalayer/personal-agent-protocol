@@ -57,8 +57,14 @@ export const DELEGATION_MAX_LIFETIME_SECONDS = 24 * 60 * 60;
 /** A DPoP proof's `typ` and `alg` (§4.5, RFC 9449 §4.2). */
 export const DPOP_PROOF_TYPE = "dpop+jwt";
 export const DPOP_ALGORITHM = "ES256";
-/** The `typ` each `pap.signer` purpose signs with. */
+/** An implementation report's `typ` (§3.5, from 1.1). */
+export const IMPLEMENTATION_REPORT_TYPE = "poppy-implementation-report+jwt";
+/**
+ * The `typ` each `pap.signer` purpose signs with. `implementation_report` is signed only by a
+ * key whose holder sees what it signs: a signer that signs blindly refuses it (§10.7).
+ */
 export const SIGNER_TYPES: Readonly<Record<string, string>> = {
+  implementation_report: IMPLEMENTATION_REPORT_TYPE,
   client_assertion: "JWT",
   delegation: DELEGATION_TYPE,
 };

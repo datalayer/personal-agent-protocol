@@ -215,6 +215,13 @@ export interface Organization extends UnknownFields {
    * its own copy (guides, *Finding a company*).
    */
   readonly logo_uri?: string;
+  /**
+   * An HTTPS URL where Personal Agents send reports about the Company's implementation of the
+   * protocol (§3.1, §3.5, from 1.1), which the Company SHOULD list. On any host: a provider's,
+   * for several Companies. A value that is no HTTPS URL is read as none listed: the URL is
+   * never used, and the rest of the document is.
+   */
+  readonly implementation_feedback_uri?: string;
 }
 
 /**
@@ -520,6 +527,12 @@ export const SERVICE_METADATA_ERRORS_SINCE = "1.1";
  * carry (Operations 3): a Company includes it only for requests at this version.
  */
 export const OPERATION_REQUIREMENTS_SINCE = "1.1";
+/**
+ * The protocol version that defines implementation feedback (§3.5):
+ * `organization.implementation_feedback_uri` and the implementation report, a JWT a Personal
+ * Agent sends outside any Session about the Company's implementation as a whole.
+ */
+export const IMPLEMENTATION_FEEDBACK_SINCE = "1.1";
 
 /**
  * A task the Company already knows can't be done, listed in `feedback.tasks` with an ID to
@@ -1431,6 +1444,92 @@ export interface DiscoveredCompany {
    * (`discoverCompany(domain, { protocolVersions })`); none named, `SUPPORTED_PROTOCOL_VERSIONS`.
    */
   readonly implementedVersions?: readonly string[];
+  /**
+   * Where `document` was read when it is another version's document than `poppy.json` (a URL
+   * in `supported_versions`, §3.4); absent when `document` is `poppy.json`.
+   */
+  readonly versionDocumentUrl?: string;
+}
+
+/**
+ * Where a Personal Agent sends implementation reports about one Company document, and what a
+ * report about it says (§3.5, from 1.1).
+ *
+ * Read from a document that passed the host check of section 3. The issuer check need not have
+ * passed: a document whose domain is missing from its issuer's `protected_resources` is used
+ * for this and for nothing else. `domain` is the document's `organization.domain`, which the
+ * report names in `aud`; `uri` its `organization.implementation_feedback_uri`;
+ * `protocol_version` the version the Personal Agent implements that is compatible with the
+ * document's, which the report names; `document_urls` the URLs a `poppy` reference may name,
+ * the documents the agent read; `apis` the `[type, url]` of each API the document lists, which
+ * an `openapi` or `mcp` reference has to name. JSON, the same as Python's.
+ */
+export interface ImplementationFeedbackTarget {
+  readonly domain: string;
+  readonly uri: string;
+  readonly protocol_version: string;
+  readonly document_urls: readonly string[];
+  readonly apis: readonly (readonly [string, string])[];
+}
+
+/**
+ * A report's `aud`: `https://{organization.domain}`, the host in lowercase and no trailing
+ * slash. The domain, not the Company's identifier (§3.2, §3.5).
+ */
+export function implementationFeedbackAudience(target: ImplementationFeedbackTarget): string {
+  return `https://${target.domain}`;
+}
+
+/**
+ * Where to send implementation reports about `document`, or `undefined` (§3.5).
+ *
+ * `undefined` when the document lists no `organization.implementation_feedback_uri`, or when
+ * the version the Personal Agent uses the document at doesn't define implementation feedback:
+ * an agent on 1.0 sends no report, nor does an agent that names 1.1 at a Company whose
+ * document is 1.0 (§3.4).
+ */
+export function implementationFeedbackTarget(
+  document: DiscoveryDocument,
+  options: { readonly documentUrls: Iterable<string>; readonly implemented?: Iterable<string> },
+): ImplementationFeedbackTarget | undefined {
+  const uri = document.organization.implementation_feedback_uri;
+  if (uri === undefined) return undefined;
+  let version: string;
+  try {
+    version = implementedVersionFor(
+      document.protocol_version,
+      options.implemented ?? SUPPORTED_PROTOCOL_VERSIONS,
+    );
+  } catch {
+    return undefined;
+  }
+  if (!versionDefines(version, IMPLEMENTATION_FEEDBACK_SINCE)) return undefined;
+  return {
+    domain: document.organization.domain,
+    uri,
+    protocol_version: version,
+    document_urls: [...new Set(options.documentUrls)],
+    apis: document.apis.map((api) => [api.type, api.url] as const),
+  };
+}
+
+/**
+ * Where to send implementation reports about this Company (§3.5, from 1.1), or `undefined`:
+ * it lists no `organization.implementation_feedback_uri`, or the version it is used at doesn't
+ * define implementation feedback.
+ */
+export function companyImplementationFeedback(
+  company: DiscoveredCompany,
+): ImplementationFeedbackTarget | undefined {
+  const implemented = company.implementedVersions;
+  return implementationFeedbackTarget(company.document, {
+    documentUrls: [
+      company.discoveryUrl,
+      ...(company.versionDocumentUrl === undefined ? [] : [company.versionDocumentUrl]),
+    ],
+    implemented:
+      implemented === undefined || implemented.length === 0 ? SUPPORTED_PROTOCOL_VERSIONS : implemented,
+  });
 }
 
 /**
@@ -1782,6 +1881,15 @@ export function companyExtension(
   return (document.extensions[name] ?? []).find((entry) => entry.version === version);
 }
 
+function usableHttpsUrl(value: unknown): boolean {
+  try {
+    httpsUrl(value, "url");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** An HTTPS URL without user information, as given: the rule every published URL is read with. */
 export function httpsUrl(value: unknown, label: string): string {
   const result = string(value, label);
@@ -1922,6 +2030,10 @@ export function parseDiscoveryDocument(
       ? {}
       : { logo_uri: httpsUrl(organizationSource.logo_uri, "organization.logo_uri") }),
   } as Organization;
+  // A value that is no HTTPS URL is read as none listed: never used, the rest is (§3.1, §3.5).
+  if (!usableHttpsUrl(organizationSource.implementation_feedback_uri)) {
+    delete (organization as { implementation_feedback_uri?: unknown }).implementation_feedback_uri;
+  }
   if (parseVersion(version)[0] < 1 && splitDomain(organization.domain)[1] !== undefined) {
     // A port in organization.domain is 1.0's (§3.1); 0.4 names a host only.
     throw new ProtocolValidationError(

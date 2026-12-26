@@ -54,6 +54,7 @@ from .store import (
     DPOP_NONCE,
     FEEDBACK,
     IDEMPOTENCY,
+    IMPLEMENTATION_REPORT,
     JOIN_CODE,
     MEDIATED,
     NEW_USER_ID_COUNT,
@@ -100,6 +101,7 @@ from .store import (
     StoredConversation,
     StoredEvent,
     StoredFeedback,
+    StoredImplementationReport,
     StoredOperation,
     StoredSession,
     UserCode,
@@ -227,6 +229,15 @@ def record_samples(now: datetime) -> dict[str, Any]:
         SIGN_IN_ATTEMPTS: SignInAttempts(3, later),
         FEEDBACK: StoredFeedback(
             "fb_1", "Pay with a gift card", "No gift card field.", "c", "u", now
+        ),
+        IMPLEMENTATION_REPORT: StoredImplementationReport(
+            "ir_1",
+            "manzanita.example",
+            "1.1",
+            ({"summary": "orders:write doesn't mention cancellations"},),
+            "https://atlas.example/agent.json",
+            None,
+            now,
         ),
         IDEMPOTENCY: IdempotencyRecord("digest", 200, {"summary": "Exchanged."}),
         DELEGATED_KEY: DelegatedKeyUse("usr_1"),

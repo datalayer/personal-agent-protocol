@@ -213,7 +213,7 @@ repository follows it in two lines:
   `latest`): 1.0 as published, the default, and 0.4 as published when named.
 - **The pre-releases, 1.1.0aN** (PyPI `1.1.0aN`, npm `1.1.0-alpha.N` under the
   dist-tag `alpha`): the same, plus upstream's draft 1.1, **synced to upstream
-  commit `1eef4ec` (2026-12-19)** in 1.1.0a5. 1.0 stays the default on the wire
+  commit `1dccb1c` (2026-12-23)** in 1.1.0a6. 1.0 stays the default on the wire
   (`Poppy-Version: 1.0`, `protocol_version` `1.0`), and every draft addition is
   off until a caller turns it on:
 
@@ -232,6 +232,7 @@ repository follows it in two lines:
 | A `poppy.json` that isn't a JSON object means no document (3)               | `protocol_versions=("1.1",)` on `DiscoveryClient` / `protocolVersions: ["1.1"]`: `no_discovery_document`                                                                                                 |
 | No signed-in call after a failed service metadata fetch (4.5)               | a Company whose negotiated version is 1.1: `service_metadata_unavailable`                                                                                                                                |
 | A delegation `iat` rounded down (5.2)                                       | `DelegatedSessionSigner(..., delegation_iat_rounding=)` / `delegationIatRoundingSeconds`                                                                                                                 |
+| Implementation feedback (3.1, 3.5), only between two sides that name 1.1    | `CompanyConfig.implementation_feedback`, `ImplementationFeedbackClient`, `ImplementationReports` / `implementationFeedback`, `ImplementationFeedbackClient`, `ImplementationReports`                     |
 
 The conformance suite also carries upstream's company-kit fixes of `d607f4e`
 where they apply to it (the kit's fixes after it, a clearer message for a host
@@ -262,7 +263,7 @@ close, browser sessions, feedback, and Operations. What remains:
 - in Node, socket pinning for metadata fetches (an egress proxy closes the
   DNS-rebinding interval meanwhile).
 
-Of upstream's draft 1.1, through `1eef4ec`, and its kit, nothing protocol-level
+Of upstream's draft 1.1, through `1dccb1c`, and its kit, nothing protocol-level
 is left out of the SDKs. Already true before 1.1.0a5, with tests added: the same
 host for `jwks_uri` and `redirect_uris` as `client_id` (4.1), the default token
 for `https://{domain}` and scopes without a `resource` (4.5, 4.7), a delegation

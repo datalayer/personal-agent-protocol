@@ -57,8 +57,15 @@ DELEGATION_MAX_LIFETIME = timedelta(hours=24)
 #: A DPoP proof's `typ` and `alg` (§4.5, RFC 9449 §4.2).
 DPOP_PROOF_TYPE = "dpop+jwt"
 DPOP_ALGORITHM = "ES256"
-#: The `typ` each `pap.signer` purpose signs with.
-SIGNER_TYPES = {"client_assertion": "JWT", "delegation": DELEGATION_TYPE}
+#: An implementation report's `typ` (§3.5, from 1.1).
+IMPLEMENTATION_REPORT_TYPE = "poppy-implementation-report+jwt"
+#: The `typ` each `pap.signer` purpose signs with. `implementation_report` is signed only
+#: by a key whose holder sees what it signs: a signer that signs blindly refuses it (§10.7).
+SIGNER_TYPES = {
+    "client_assertion": "JWT",
+    "delegation": DELEGATION_TYPE,
+    "implementation_report": IMPLEMENTATION_REPORT_TYPE,
+}
 
 _PRIVATE_JWK_MEMBERS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
 #: A Session ID: the characters of a Conversation ID, at least 128 random bits (§5.2, §8.2).
@@ -120,10 +127,12 @@ def jwk_thumbprint(jwk_value: dict[str, Any]) -> str:
 
 
 class JoseSigner:
-    """Sign client assertions and delegations with a key from the agent's `jwks_uri`.
+    """Sign client assertions, delegations and implementation reports with a key from the
+    agent's `jwks_uri`.
 
-    `purpose` sets the header's `typ`: `client_assertion` signs a `JWT`, and
-    `delegation` a `poppy-delegation+jwt` (§4.1, §5.2). `ES256` or `PS384`.
+    `purpose` sets the header's `typ`: `client_assertion` signs a `JWT`, `delegation` a
+    `poppy-delegation+jwt` (§4.1, §5.2), and `implementation_report` a
+    `poppy-implementation-report+jwt` (§3.5, from 1.1). `ES256` or `PS384`.
     """
 
     def __init__(
@@ -538,6 +547,7 @@ __all__ = [
     "DELEGATION_TYPE",
     "DPOP_ALGORITHM",
     "DPOP_PROOF_TYPE",
+    "IMPLEMENTATION_REPORT_TYPE",
     "JOSE_ALGORITHMS",
     "SESSION_JWT_ALGORITHM",
     "SESSION_JWT_TYPE",

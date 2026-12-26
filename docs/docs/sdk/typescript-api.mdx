@@ -84,6 +84,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`cacheLifetime`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/limits.ts) — Function; entry `.`. Seconds to keep a response by its `Cache-Control`, or `undefined` when it must not be cached.
 - [`Caches`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. Public TypeScript const `Caches`.
 - [`challengeParameters`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/refusals.ts) — Function; entry `.`. The quoted parameters of a `WWW-Authenticate` header: `error`, `scope`, `extension`...
+- [`checkImplementationFindings`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. What a Personal Agent checks before it signs a report (§3.5): `RangeError` otherwise.
 - [`checkOneTimeCode`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Function; entry `.`. Check 4 for a revision that requires a `one_time_code` (Operations 6), at the Company.
 - [`checkOperatorSignatureRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Function; entry `.`. `RangeError` unless the request names the Session header or the content digest of a request
 - [`chooseProtocolVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The newest version, among `protocolVersion` and `supportedVersions`, that is compatible with
@@ -105,6 +106,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`CodeSource`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Type; entry `.`. `satisfies.one_time_code.source` (Operations 6): `user` or `agent`, one of `CODE_SOURCES`.
 - [`companyExtension`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The Company's entry for `name` at `version` (§3.3), or `undefined`.
 - [`companyIdentifier`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Who the Company is (§3.2): its issuer, else `https://{organization.domain}`.
+- [`companyImplementationFeedback`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Where to send implementation reports about this Company (§3.5, from 1.1), or `undefined`:
 - [`companyIssuer`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The Company's OAuth issuer, as found from its domain (§3.2).
 - [`companyProtocolVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The protocol version the Company is used at (§3.4): `document` is that version's document,
 - [`companyResource`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. `https://{organization.domain}`: the resource the default access token is for.
@@ -187,7 +189,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`DpopProofRequest`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. What one DPoP proof is signed for (§4.5, RFC 9449 §4.2).
 - [`DpopProver`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Interface; entry `.`. Sign the DPoP proof of one request (§4.5).
 - [`DpopProvers`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/reactor.ts) — Const; entry `.`. `DpopProver`: the DPoP proof of a request, when the Company lists ES256 or bound a token.
-- [`DRAFT_PROTOCOL_REVISION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The draft 1.1 text implemented: upstream on 2026-12-19 (commit 1eef4ec).
+- [`DRAFT_PROTOCOL_REVISION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. The draft 1.1 text implemented: upstream on 2026-12-23 (commit 1dccb1c).
 - [`DRAFT_PROTOCOL_VERSION`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/profile.ts) — Const; entry `.`. Upstream's draft 1.1, unpublished: available when named, and it may change.
 - [`Ed25519OperatorKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Class; entry `.`. An operator's Ed25519 key in this process's memory.
 - [`effectiveChanges`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A hint's `changes`, with a value this SDK doesn't know read as `irreversible` (§4.4).
@@ -221,6 +223,29 @@ Unknown or internal symbols are deliberately excluded.
 - [`generateRequestId`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/conversations.ts) — Function; entry `.`. A request ID with at least 128 random bits, unique for the User (§8.3, guides).
 - [`IdentityError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/errors.ts) — Class; entry `.`. Public TypeScript class `IdentityError`.
 - [`IdentityRequestOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/identity.ts) — Interface; entry `.`. Public TypeScript interface `IdentityRequestOptions`.
+- [`IMPLEMENTATION_FEEDBACK_DETAIL`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/discovery.ts) — Const; entry `.`. The member of a `domain_not_authorized` error's `details` that holds, as JSON, the
+- [`IMPLEMENTATION_FEEDBACK_SINCE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Const; entry `.`. The protocol version that defines implementation feedback (§3.5):
+- [`IMPLEMENTATION_FINDING_DESCRIPTION_MAX_LENGTH`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. Public TypeScript const `IMPLEMENTATION_FINDING_DESCRIPTION_MAX_LENGTH`.
+- [`IMPLEMENTATION_FINDING_INTERVAL_SECONDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. Public TypeScript const `IMPLEMENTATION_FINDING_INTERVAL_SECONDS`.
+- [`IMPLEMENTATION_FINDING_MAX_REFERENCES`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. Public TypeScript const `IMPLEMENTATION_FINDING_MAX_REFERENCES`.
+- [`IMPLEMENTATION_FINDING_SUMMARY_MAX_LENGTH`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. The longest `summary` and `description` of a finding, and the most references (§3.5).
+- [`IMPLEMENTATION_REPORT_CONTENT_TYPE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. The media type of the request body: the report in JWT compact serialization (§3.5).
+- [`IMPLEMENTATION_REPORT_INTERVAL_SECONDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. A Personal Agent sends a Company at most one report in this long, and doesn't report the
+- [`IMPLEMENTATION_REPORT_MAX_FINDINGS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. The most findings one implementation report holds (§3.5).
+- [`IMPLEMENTATION_REPORT_MAX_LIFETIME_SECONDS`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Const; entry `.`. The longest a report is valid for: as a client assertion, at most 5 minutes (§3.5, §4.1).
+- [`IMPLEMENTATION_REPORT_TYPE`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/crypto.ts) — Const; entry `.`. An implementation report's `typ` (§3.5, from 1.1).
+- [`implementationFeedbackAudience`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A report's `aud`: `https://{organization.domain}`, the host in lowercase and no trailing
+- [`ImplementationFeedbackClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Class; entry `.`. Send implementation reports to a Company, outside any Session (§3.5, from 1.1).
+- [`ImplementationFeedbackClientOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Interface; entry `.`. Public TypeScript interface `ImplementationFeedbackClientOptions`.
+- [`implementationFeedbackTarget`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Where to send implementation reports about `document`, or `undefined` (§3.5).
+- [`ImplementationFeedbackTarget`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. Where a Personal Agent sends implementation reports about one Company document, and what a
+- [`ImplementationFinding`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Interface; entry `.`. One problem with a Company's implementation of the protocol (§3.5).
+- [`implementationFindingKey`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. What makes it the same problem (§3.5): its summary and where it is, whatever the description
+- [`ImplementationReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Interface; entry `.`. Where a problem is (§3.5): an OpenAPI operation, an MCP tool or a page, as in §9.2, or a
+- [`implementationReportClaims`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. The unsigned claims of an implementation report (§3.5): no `sub`, so no token endpoint takes
+- [`ImplementationReportClaimsOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Interface; entry `.`. Public TypeScript interface `ImplementationReportClaimsOptions`.
+- [`ImplementationReports`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Class; entry `.`. What a Personal Agent found and reported, for every Company (§3.5): in one process.
+- [`implementationReportTarget`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. Where to send implementation reports about what discovery found (§3, §3.5), or `undefined`.
 - [`implementedProtocolVersions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The versions a Personal Agent implements: `versions` as given, each one this SDK implements
 - [`implementedVersionFor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The version a Personal Agent names in `Poppy-Version` when it uses a Company at `chosen`
 - [`inertSummary`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ui.ts) — Function; entry `.`. A summary whose links, images and HTML show as text, wherever it is rendered.
@@ -271,6 +296,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`McpClient`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Class; entry `.`. Initialize, list, and call tools on one MCP server, in a Session (§7).
 - [`McpClientOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Interface; entry `.`. Public TypeScript interface `McpClientOptions`.
 - [`McpError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Class; entry `.`. The MCP server refused a request; `code` is its token or JSON-RPC error.
+- [`mcpReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. A tool of an MCP server the Company's `poppy.json` lists.
 - [`McpServerMetadata`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Type; entry `.`. An MCP server's protected resource metadata (RFC 9728, §7).
 - [`McpSessionAuth`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Class; entry `.`. The Session header, and signed in a token, to one MCP server's URL only (§7).
 - [`McpToolResult`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/mcp.ts) — Interface; entry `.`. A tool's answer; `operation` is set when it needs the user's approval (Operations 4).
@@ -314,6 +340,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`OneTimeCodeFormat`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. What a one-time code looks like (Operations 3): `digits` or `alphanumeric`, and its `length`.
 - [`OneTimeCodeOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Interface; entry `.`. What the approval carries for an operation's `requires`, as the host gives it (draft 1.1).
 - [`OneTimeCodeRequirement`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. `requires.one_time_code` (Operations 3): a code the Company sent the User, such as by text or
+- [`openapiReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. An operation of an OpenAPI API the Company's `poppy.json` lists.
 - [`openapiUrl`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/apis.ts) — Function; entry `.`. The company's OpenAPI description, when it advertises one.
 - [`openTelemetrySink`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Function; entry `.`. `pap.telemetry` as OpenTelemetry spans: one per event, from `tracer` (for example
 - [`OpenTelemetryTracer`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/telemetry.ts) — Interface; entry `.`. The part of an OpenTelemetry API `Tracer` the adapter uses.
@@ -409,6 +436,8 @@ Unknown or internal symbols are deliberately excluded.
 - [`parseDiscoveryDocument`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. A `poppy.json`, checked (§3.1). Its version, or one it links to, must be compatible with one
 - [`parseExtensionsHeader`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/extensions.ts) — Function; entry `.`. The extensions a request declares (§3.4): the `Poppy-Extensions` List of Strings, each with
 - [`parseFeedbackReport`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. A report to send, checked: `task` 1..200 and `description` 1..2000, or `task_ids`, one or
+- [`parseImplementationFinding`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. A finding to send, checked: `summary` 1..200, `description` 1..4000 when given, at most 10
+- [`parseImplementationReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. A reference to send, checked: a type the protocol defines, with the fields its type has.
 - [`parseJsonStrict`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/json.ts) — Function; entry `.`. Parse JSON while rejecting duplicate object member names at every depth.
 - [`parseJsonWebKeySet`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseJsonWebKeySet`.
 - [`parseLinksContent`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. Public TypeScript function `parseLinksContent`.
@@ -426,6 +455,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`parseUcpProfile`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/ucp.ts) — Function; entry `.`. The `ucp` member of a UCP profile document, checked.
 - [`parseVersion`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. `major.minor` as numbers, or `ProtocolValidationError`.
 - [`PersonalAgentProtocolError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/errors.ts) — Class; entry `.`. Safe base error for Personal Agent Protocol failures.
+- [`poppyReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. A field of a Company document: the document's URL as read, and a JSON Pointer.
 - [`preferredSignIn`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Function; entry `.`. The sign-in type to use (§4): Direct Sign-In when the Company offers it, else Device Sign-In,
 - [`PROMPT_CONSENT`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/auth.ts) — Const; entry `.`. The OpenID Connect `prompt` a Direct Sign-In request carries (OpenID Connect Core §3.1.2.1,
 - [`ProofError`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/errors.ts) — Class; entry `.`. Public TypeScript class `ProofError`.
@@ -610,6 +640,7 @@ Unknown or internal symbols are deliberately excluded.
 - [`WebBotAuthSigner`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Class; entry `.`. `pap.operatorSigner`: a fresh Web Bot Auth signature for each request (§5.3).
 - [`WebBotAuthSignerOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operator-signatures.ts) — Interface; entry `.`. Public TypeScript interface `WebBotAuthSignerOptions`.
 - [`WebDescriptor`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/models.ts) — Interface; entry `.`. The Company's website (§3.1, §6): where the agent's browser joins a Session, whether the
+- [`webReference`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/feedback.ts) — Function; entry `.`. A page that shows the problem and identifies no one.
 - [`WebsiteOperations`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Class; entry `.`. Operations a Company's website returns to the personal agent's own browser.
 - [`WebsiteOperationsOptions`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Interface; entry `.`. Public TypeScript interface `WebsiteOperationsOptions`.
 - [`WebsiteOperationStatus`](https://github.com/datalayer/personal-agent-protocol/blob/main/src/operations.ts) — Type; entry `.`. What a lookup of an approved reference says (Operations 6).

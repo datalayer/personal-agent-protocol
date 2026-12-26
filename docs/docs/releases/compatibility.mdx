@@ -17,13 +17,13 @@ This page is versioned with the SDK: it describes **SDK 1.0.4**.
 
 ## Pre-release: upstream's draft 1.1
 
-The pre-release **1.1.0a5** (npm `1.1.0-alpha.5`) adds what upstream's **unpublished draft 1.1** adds
-to 1.0 (upstream commit `1eef4ec`, 2026-12-19). The draft may change until upstream publishes 1.1, and
+The pre-release **1.1.0a6** (npm `1.1.0-alpha.6`) adds what upstream's **unpublished draft 1.1** adds
+to 1.0 (upstream commit `1dccb1c`, 2026-12-23). The draft may change until upstream publishes 1.1, and
 so may this pre-release: the stable release stays 1.0.4, which `pip install personal-agent-protocol` and
 `npm install @datalayer/personal-agent-protocol` give. To try the pre-release, name it:
 
 ```bash
-pip install personal-agent-protocol==1.1.0a5
+pip install personal-agent-protocol==1.1.0a6
 npm install @datalayer/personal-agent-protocol@alpha
 ```
 
@@ -48,15 +48,18 @@ In the pre-release 1.0 as published stays the default on the wire (`Poppy-Versio
 | A `poppy.json` body that isn't a JSON object means no document (3) | `protocol_versions=("1.1",)` on `DiscoveryClient`: `no_discovery_document` | `protocolVersions: ["1.1"]` | `invalid_json` and the like |
 | No signed-in call after a failed service metadata fetch (4.5) | a company whose negotiated version is 1.1: `service_metadata_unavailable` | the same | metadata absent |
 | A delegation `iat` rounded down (5.2) | `DelegatedSessionSigner(..., delegation_iat_rounding=timedelta(hours=1), delegation_lifetime=timedelta(hours=2))` | `delegationIatRoundingSeconds: 3600`, `delegationLifetimeSeconds: 7200` | the signing time |
+| Implementation feedback (3.1, 3.5), with both sides naming 1.1 | a company that serves 1.1 lists `organization.implementation_feedback_uri` (`CompanyConfig.implementation_feedback`) and reads `implementation_reports()`; an agent reads `DiscoveredCompany.implementation_feedback` and sends with `ImplementationFeedbackClient` and `ImplementationReports` | `implementationFeedback`, `implementationReports()`; `companyImplementationFeedback`, `ImplementationFeedbackClient`, `ImplementationReports` | not listed, none sent |
 
 `tos_uri` and the agent's `poppy` are fields a 1.0 peer ignores (spec 3.1, 3.3), so a company publishes
 the terms it is given in every document from 1.0, and an agent lists its versions whatever a company
-serves; a 0.4 document carries no terms. Listed tasks are the one addition that needs the draft's version: from 1.0 each side sends only what
-the other's version defines (spec 3.4), so `feedback.tasks` and reports by `task_ids` go only between a
-company that serves 1.1 and an agent that names it. A request that names 1.1 at a company that serves
+serves; a 0.4 document carries no terms. Listed tasks and implementation feedback are the additions that need the draft's version: from 1.0 each side sends only what
+the other's version defines (spec 3.4), so `feedback.tasks`, reports by `task_ids`,
+`organization.implementation_feedback_uri` and implementation reports go only between a
+company that serves 1.1 and an agent that names it. An agent whose keys sign blindly, or whose `client_id`
+identifies a single User, sends no implementation report (spec 3.5). A request that names 1.1 at a company that serves
 1.0 is compatible, and is handled as 1.0 defines.
 
-| Draft version | `DRAFT_PROTOCOL_VERSION` = `1.1` (`DRAFT_PROTOCOL_REVISION` = `2026-12-19`) | `DRAFT_PROTOCOL_VERSION` = `"1.1"` (`DRAFT_PROTOCOL_REVISION` = `"2026-12-19"`) |
+| Draft version | `DRAFT_PROTOCOL_VERSION` = `1.1` (`DRAFT_PROTOCOL_REVISION` = `2026-12-23`) | `DRAFT_PROTOCOL_VERSION` = `"1.1"` (`DRAFT_PROTOCOL_REVISION` = `"2026-12-23"`) |
 | --- | --- | --- |
 | Published version | `PUBLISHED_PROTOCOL_VERSION` = `1.0` (`PUBLISHED_PROTOCOL_REVISION` = `2026-11-14`) | `PUBLISHED_PROTOCOL_VERSION` = `"1.0"` (`PUBLISHED_PROTOCOL_REVISION` = `"2026-11-14"`) |
 
@@ -79,6 +82,7 @@ profile, never picked up from an unattended fetch.
 
 | SDK (PyPI and npm) | PAP profile | Specification revision | Operations | Breaking changes |
 | --- | --- | --- | --- | --- |
+| `1.1.0a6` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.6`, dist-tag `alpha`) with upstream's draft 1.1 through `1dccb1c`: implementation feedback (`organization.implementation_feedback_uri` and implementation reports, sent outside any Session), off until a caller names 1.1 |
 | `1.1.0a5` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.5`, dist-tag `alpha`) with upstream's draft 1.1 through `1eef4ec`: extension claims in the Session JWT, one-time codes in operations, a `poppy.json` that isn't a JSON object read as no document, no signed-in call after a failed service metadata fetch, and a delegation `iat` rounded down; each addition off until turned on |
 | `1.1.0a4` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.4`, dist-tag `alpha`), the same protocol and SDKs as 1.1.0a3; the case deck "Your Application, a Company" is titled "Your Agent, a Company" |
 | `1.1.0a3` | `0.4` | 2026-11-10 | v3 | none: a pre-release (npm `1.1.0-alpha.3`, dist-tag `alpha`), the same code as 1.1.0a2, published again |

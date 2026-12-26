@@ -6,8 +6,8 @@
 - Version 1.0 implemented, the default since SDK 0.36: 1.0 as published, frozen on 2026-11-14 (commit 8c02b42), since SDK 0.37
 - Version 1.0 specification: https://personalagentprotocol.org/docs/1.0/spec
 - Upstream source: commit 8c02b42 of https://github.com/personal-agent-protocol/personal-agent-protocol for 1.0; commit 4803900 for 0.4 (the frozen text as of ed47408, which only dropped the word "draft" from it)
-- Draft 1.1 implemented, in the pre-releases only (1.1.0aN), each addition off until turned on: upstream through commit 1eef4ec (2026-12-19)
-- Last reviewed by this repository: 2026-12-20 (through 1eef4ec)
+- Draft 1.1 implemented, in the pre-releases only (1.1.0aN), each addition off until turned on: upstream through commit 1dccb1c (2026-12-23)
+- Last reviewed by this repository: 2026-12-26 (through 1dccb1c)
 - Specification: https://personalagentprotocol.org/docs/0.4/spec
 - Guides: https://personalagentprotocol.org/docs/0.4/guides
 - Operations extension: version 3
@@ -93,7 +93,16 @@ the Assertion Sign-In RFC, a proposal the SDKs don't implement (#223, #224, #225
 the kit validator's messages for a host without a dot and an untrusted certificate,
 the design partners, a video, CONTRIBUTING, the kit's local testing notes, and the
 site's security fixes (12af3b2, 8e721e4). The kit's schemas did not change after
-8c02b42.
+8c02b42. 1.1.0a6 takes it through 1dccb1c (2026-12-23), the one commit after
+1eef4ec: implementation feedback (#238; spec 3, 3.1, 3.5, 4.1, 5.2, 9.3, 10.4, 10.7
+and both guides). A Company lists `organization.implementation_feedback_uri`; a
+Personal Agent sends implementation reports there, outside any Session, with no
+User data, signed with a key from its `jwks_uri`; a document that passes the host
+check and fails the issuer check is used to report it and for nothing else; an
+agent whose keys sign blindly, or whose `client_id` identifies a single User,
+sends none. Both SDKs and both reference companies implement it, off until a
+caller names 1.1. 1dccb1c changes content/versions/1.1 and the shared changelog
+only: the kit and its schemas are unchanged.
 When upstream publishes 1.1, a release makes it the default on the stable line.
 
 Draft 1.0 opened upstream on 2026-11-11 (272cab0, "Start the 1.0 draft") at

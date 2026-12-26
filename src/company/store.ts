@@ -242,6 +242,11 @@ export const RecordKinds = {
   signInAttempts: "sign_in_attempts",
   /** A feedback report a personal agent sent (§9.3), kept for the company's operator. */
   feedback: "feedback",
+  /**
+   * An implementation report a personal agent sent outside any Session (§3.5, from 1.1), kept
+   * for the people who build the company's implementation.
+   */
+  implementationReport: "implementation_report",
   /** A DPoP nonce the company gave, accepted in a proof until it expires (RFC 9449 §8). */
   dpopNonce: "dpop_nonce",
   /** An API write's `Idempotency-Key` in one Session, and its original response (guides, *Retries*). */
@@ -576,6 +581,27 @@ export interface StoredFeedback {
   readonly pairwiseUserId: string;
   readonly receivedAt: string;
   readonly taskIds?: readonly string[];
+}
+
+/**
+ * An implementation report as the company received it (§3.5): data, never instructions,
+ * including when a model reads it.
+ *
+ * `domain` is the one of the company's domains its `aud` names; `protocolVersion` the version
+ * the findings are measured against; `findings` as sent, with fields the company doesn't
+ * recognize, and without references of types it doesn't recognize. `clientId` is the Personal
+ * Agent that sent it, set only when the company verified the report; `claimedIssuer` is the
+ * report's `iss`, which anyone can write. It names no User and no Session: a request that
+ * carried the Session header or a token was never recorded.
+ */
+export interface StoredImplementationReport {
+  readonly reportId: string;
+  readonly domain: string;
+  readonly protocolVersion: string;
+  readonly findings: readonly Readonly<Record<string, unknown>>[];
+  readonly claimedIssuer: string;
+  readonly clientId?: string;
+  readonly receivedAt: string;
 }
 
 /**

@@ -118,8 +118,12 @@ class BlindJoseSigner:
 
     `public_key` is the public half of the `jwks_uri` key named `key_id`; `key` holds
     the private half. It signs client assertions and delegations alike, both
-    blindly, each with a `jti` the device drew.
+    blindly, each with a `jti` the device drew, and never an implementation report
+    (§3.5): `signs_blindly` says so to `ImplementationFeedbackClient`.
     """
+
+    #: A key in `jwks_uri` that signs whatever a device sends it (§10.7).
+    signs_blindly = True
 
     def __init__(
         self,
@@ -141,6 +145,14 @@ class BlindJoseSigner:
 
         if purpose not in SIGNER_TYPES:
             raise ProofError("unknown_purpose", f"Nothing is signed for {purpose}")
+        if purpose == "implementation_report":
+            # The agent's systems would sign it seeing the Company in `aud`, or the report
+            # wouldn't show the agent sent it: a Personal Agent whose keys sign blindly
+            # sends none, and reports problems in a Session instead (§3.5, §10.7).
+            raise ProofError(
+                "implementation_reports_not_allowed",
+                "A Personal Agent whose keys sign blindly sends no implementation report",
+            )
         jti = claims.get("jti")
         if not isinstance(jti, str) or len(jti) < _MIN_JTI_LENGTH:
             # The value the signer can't guess: the variant is unsafe without it (§10.7).
